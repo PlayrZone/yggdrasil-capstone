@@ -1,0 +1,90 @@
+commit:   91f6cf864e25113cf28398cae8e9d42eed14a73c
+dirty:    no
+started:  2026-11-30T14:03:52Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  typecheck + full test suites (engine, db, mcp-server, lab)
+----------------------------------------------------------------
+
+### pnpm --filter @yggdrasil/engine typecheck
+
+> @yggdrasil/engine@0.1.0 typecheck C:\dev\yggdrasil-capstone\packages\engine
+> tsc -p tsconfig.json --noEmit
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/engine test
+  n=10 EXCHANGEABLE, lognormal magnitudes: permutation 0.0517 · sign 0.0220 · BOTH REQUIRED 0.0147
+  n=10 MEAN-ZERO SKEWED (NOT exchangeable): permutation 0.1503 · sign 0.1347 · BOTH REQUIRED 0.0933
+  the assumption is SIGN SYMMETRY, not a list of distributions.
+
+ ✓ test/eval-cluster.test.ts (13 tests) 310176ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > reproduces the reviewer's pseudo-replication on the OLD pair-level rule, and holds alpha on the new one 2631ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > prices what the cluster rule COSTS, so the pilot can size for it 307230ms
+ ✓ test/materials.test.ts (4 tests) 3ms
+
+ Test Files  65 passed (65)
+      Tests  941 passed (941)
+   Start at  08:03:56
+   Duration  336.74s (transform 2.07s, setup 0ms, collect 25.40s, tests 773.44s, environment 10ms, prepare 9.70s)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/db test
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:172588) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ test/research-db.test.ts (16 tests) 46ms
+ ✓ test/bounded-query.test.ts (8 tests) 5429ms
+   ✓ time-bounded query (killable child) > kills the child on a runaway query and the PID is really gone 970ms
+   ✓ time-bounded query (killable child) > leaves zero extra processes after ten runaway queries in a row 3232ms
+   ✓ time-bounded query (killable child) > honours a per-call timeout and passes parameters through 514ms
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  08:09:34
+   Duration  5.88s (transform 98ms, setup 0ms, collect 204ms, tests 5.48s, environment 0ms, prepare 263ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/mcp-server test
+ ✓ test/evalTools.test.ts (12 tests) 8554ms
+   ✓ the eval tools are registered and free by default > runs an A/B on the free mocks and reports paired differences with a manifest 906ms
+   ✓ the eval tools are registered and free by default > runs the four-arm decomposition when asked for it 1412ms
+   ✓ the eval tools are registered and free by default > separates the mock populations through the probe tool 992ms
+   ✓ the eval tools are registered and free by default > judges blinded traces by the PAIR, and says what that many pairs could decide 1074ms
+   ✓ the paid path needs allowPaid AND a named budget > runs the real provider client over the stub and charges every call 815ms
+   ✓ the MCP surface cannot touch the human override file > never creates it, whatever is asked of any tool 1814ms
+ ✓ test/reports.test.ts (3 tests) 13ms
+
+ Test Files  5 passed (5)
+      Tests  37 passed (37)
+   Start at  08:09:42
+   Duration  9.32s (transform 1.36s, setup 0ms, collect 4.70s, tests 14.92s, environment 1ms, prepare 626ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab typecheck
+
+> @yggdrasil/lab@0.3.9 typecheck C:\dev\yggdrasil-capstone\packages\lab
+> tsc -p tsconfig.node.json && tsc -p tsconfig.web.json
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab test
+ ✓ test/ipcGuards.test.ts (95 tests) 1704ms
+   ✓ validateThinkPrompt > refuses an object of a million strangers at the price of one enumeration 1433ms
+ ✓ test/protocol.test.ts (14 tests) 5ms
+ ✓ test/simHost.test.ts (31 tests) 2395ms
+   ✓ SimHost — reading the world costs what drawing it costs > samples the world once per emitted frame, not once per pump 403ms
+   ✓ SimHost — stats > sends only the events since the last tick of the feed 425ms
+   ✓ SimHost — stats > stamps every feed line with a unique, increasing id (the row key) 377ms
+ ✓ test/reportsIpc.test.ts (3 tests) 9ms
+
+ Test Files  11 passed (11)
+      Tests  511 passed (511)
+   Start at  08:10:03
+   Duration  4.87s (transform 1.59s, setup 0ms, collect 4.89s, tests 5.06s, environment 2ms, prepare 1.62s)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-11-30T14:10:08Z

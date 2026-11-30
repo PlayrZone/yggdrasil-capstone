@@ -1,0 +1,27 @@
+commit:   91f6cf864e25113cf28398cae8e9d42eed14a73c
+dirty:    no
+started:  2026-11-30T14:03:11Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  vitest run test/host-bridge.test.ts --reporter=verbose
+----------------------------------------------------------------
+
+ RUN  v2.1.9 C:/dev/yggdrasil-capstone/packages/engine
+
+ ✓ test/host-bridge.test.ts > HostedRun with 2 beings — a host supplies the ground and owns the clock > places every being on the host surface, ids ascending
+ ✓ test/host-bridge.test.ts > HostedRun with 2 beings — a host supplies the ground and owns the clock > is a pure reader: stepping through it equals advance on a twin
+ ✓ test/host-bridge.test.ts > HostedRun with 2 beings — a host supplies the ground and owns the clock > every founder moves between snapshots (matched by id)
+ ✓ test/host-bridge.test.ts > HostedRun with 2 beings — a host supplies the ground and owns the clock > applies the origin/scale mapping
+ ✓ test/host-bridge.test.ts > HostedRun with 2 beings — a host supplies the ground and owns the clock > calls no language model
+ ✓ test/host-bridge.test.ts > HostedRun with 24 beings — a host supplies the ground and owns the clock > places every being on the host surface, ids ascending
+ ✓ test/host-bridge.test.ts > HostedRun with 24 beings — a host supplies the ground and owns the clock > is a pure reader: stepping through it equals advance on a twin
+ ✓ test/host-bridge.test.ts > HostedRun with 24 beings — a host supplies the ground and owns the clock > every founder moves between snapshots (matched by id)
+ ✓ test/host-bridge.test.ts > HostedRun with 24 beings — a host supplies the ground and owns the clock > applies the origin/scale mapping
+ ✓ test/host-bridge.test.ts > HostedRun with 24 beings — a host supplies the ground and owns the clock > calls no language model
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  08:03:13
+   Duration  2.31s (transform 958ms, setup 0ms, collect 1.46s, tests 503ms, environment 0ms, prepare 153ms)
+
+----------------------------------------------------------------
+exit code: 0   finished: 2026-11-30T14:03:16Z

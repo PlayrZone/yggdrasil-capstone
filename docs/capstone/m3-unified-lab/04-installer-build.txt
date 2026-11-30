@@ -1,0 +1,22 @@
+commit:   91f6cf864e25113cf28398cae8e9d42eed14a73c
+dirty:    no
+started:  2026-11-30T14:10:08Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  pnpm --filter @yggdrasil/lab build:win
+----------------------------------------------------------------
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\Yggdrasil Lab.exe
+  • signing with signtool.exe  path=dist\win-unpacked\Yggdrasil Lab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building        target=nsis file=dist\YggdrasilLab-Setup-0.3.9.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\win-unpacked\resources\elevate.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\__uninstaller-nsis-@yggdrasillab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\YggdrasilLab-Setup-0.3.9.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\YggdrasilLab-Setup-0.3.9.exe.blockmap
+exit code: 0  finished: 2026-11-30T14:10:54Z
+-rwxr-xr-x 1 hakim 197609 83821988 Nov 20 08:36 packages/lab/dist/YggdrasilLab-Setup-0.3.8.exe
+-rwxr-xr-x 1 hakim 197609 83822058 Nov 30 08:10 packages/lab/dist/YggdrasilLab-Setup-0.3.9.exe
+fdf99271f991c008b8a5b4b583d1af49299327cd1ef91d51ddf5a801d4eaa46b *packages/lab/dist/YggdrasilLab-Setup-0.3.9.exe

@@ -1,0 +1,20 @@
+repository: Gahalla engine (private), branch feat/render3d-voxel-world, commit b052115 (bridge code) - local, not pushed
+yggdrasil engine source: lab repo commit 4ad4794 (same engine source as the capstone commit)
+started: 2026-11-30T14:06:02Z
+command: vitest run --config packages/boot/vitest.config.ts --maxWorkers=2
+----------------------------------------------------------------
+ RUN  v2.1.9 <gahalla>/packages/boot
+stdout | src/lab/labBridge.test.ts > lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically
+terrain gahalla-voxel:my-first-world:256x256 (worldgen seed "my-first-world", 192x192 m, sea z 7.50); run seed "unified-lab-first-slice", plane scale 0.096 m/unit
+beings alive 2/2 at tick 1200 (founders 2); sampled every 50 ticks
+being 1828 "Gahallian #1828" (body name ""): alive; start (38.9, 136.0, z 18.00) -> end (45.1, 136.1, z 18.00); path 33.4 m, net 6.2 m; z 18.00..18.38; intents seen: -,MoveTo,Idle
+being 1829 "Gahallian #1829" (body name ""): alive; start (99.1, 123.0, z 20.25) -> end (106.0, 126.7, z 21.00); path 31.5 m, net 7.8 m; z 19.50..21.00; intents seen: -,MoveTo,Idle
+z over all samples: min 18.00 m, max 21.00 m; same-seed repeat identical: yes
+wall time: 673 ms (terrain build + 1200 ticks), repeat 589 ms
+ ✓ src/lab/labBridge.test.ts (1 test) 1270ms
+   ✓ lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically 1269ms
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  08:06:03
+   Duration  4.40s (transform 1.78s, setup 0ms, collect 2.78s, tests 1.27s, environment 0ms, prepare 126ms)
+exit code: 0

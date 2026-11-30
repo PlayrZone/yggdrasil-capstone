@@ -1,5 +1,14 @@
 # Yggdrasil Lab
 
+## COS650 Capstone — Milestone 3: unified research laboratory, first slice
+
+- **Build under evaluation:** Yggdrasil Lab **v0.3.9**, tag [`milestone-3-unified-lab`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-3-unified-lab). Installer: [YggdrasilLab-Setup-0.3.9.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-3-unified-lab/YggdrasilLab-Setup-0.3.9.exe) (unsigned; Windows SmartScreen asks to confirm).
+- **Scope change, documented:** the Gahalla voxel engine becomes the physical world and research laboratory; Yggdrasil stays the mind. Directive: [docs/unified-lab/DIRECTIVE-2026-11-30.md](docs/unified-lab/DIRECTIVE-2026-11-30.md).
+- **New code:** the host bridge, [`packages/engine/src/host`](packages/engine/src/host/) — a physical world supplies the ground and owns the clock; the run is otherwise untouched.
+- **Evidence and research record:** [docs/capstone/m3-unified-lab](docs/capstone/m3-unified-lab/README.md) — two beings followed individually on a Gahalla voxel world, the bridge tests, and proof that the existing engine's behaviour did not move.
+- **Project management:** [Trello board](https://trello.com/b/JwO9UkwO/yggdrasil-cos650-capstone-week-2-nov-2026).
+- **Not claimed:** the ground does not yet affect what a being does; no conversation with a human, no inspector, no learning result.
+
 ## COS650 Capstone — Milestone 2 (November 2026): verified research baseline
 
 **Student:** Hakim Corner · **Project:** Yggdrasil — artificial-civilization research; the first question is whether one being can learn an unfamiliar world.
