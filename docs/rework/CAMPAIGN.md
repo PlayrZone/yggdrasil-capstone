@@ -2,6 +2,18 @@
 
 Resume anchor for every `/loop` iteration. Read this first, act on **Next action**, update it before ending the turn.
 
+## Unified laboratory directive (Hakim, 2026-11-30) - read first
+
+Full text: `docs/unified-lab/DIRECTIVE-2026-11-30.md`. **Gahalla becomes the permanent physical world and research laboratory; Yggdrasil stays the mind, headless and render-independent.** This reverses the 2026-11-10 decision to set the Gahalla world track aside; the frozen lab 3D viewer stays frozen (Gahalla's renderer replaces it).
+
+- **Split:** Gahalla = embodiment, terrain, materials, environmental rules, physics, construction, resources, weather, ecosystems, rendering, simulation time. Yggdrasil = cognition, memory, learning, personality, motivation, appraisal, social cognition, knowledge, skills.
+- **Three modes:** Observer (watch, no interference), Research (configure, inspect, compare conditions, control time, collect data), Participant (a human in the world, text conversation with inhabitants). Participant mode first serves an academic study of 30 participants, in isolated or resettable worlds.
+- **Instrumentation:** a full individual inspector; researcher-only information kept apart from what inhabitants can know; deterministic where possible; recorded model-reply replay; checkpoints; independent seeds; configurable controls; headless accelerated runs.
+- **Doctrine unchanged:** do not replace working cognitive systems without need; nothing about civilizations, professions, governments, religions, discoveries or personalities is predetermined; the reasoning model never sees hidden world facts and never writes world state.
+- **Immediate objective:** audit both codebases, then a dependency map, migration strategy, integration milestones and acceptance tests BEFORE any major rewrite.
+- **How to run it (owner's words):** exactly two parallel work lanes, critics allowed inside each lane; "use an Opus coder, don't do anything too crazy, we have plenty of time, but also submit something for Milestone 3".
+- **State 2026-11-30:** Lane G (Gahalla audit) and Lane Y (Yggdrasil audit) launched, read-only. Outputs land in `docs/unified-lab/`. Milestone 3 build increment chosen by the architect: replay of recorded model replies (small, already on the build list, no paid calls needed to prove it).
+
 ## Direction change (Hakim, 2026-11-10) — read before anything below
 
 The aim changed; the foundations did not. Yggdrasil is private research into an artificial civilization for Hakim's own future MMO (fantasy: magic, elemental power; he will supply the MMO design document when that work begins). It is not an NPC product. Focus NOW is the mind of one Gahallian. Sources: his "research foundation" document and the 21-page report "The Human Mind, Personality & Artificial Civilization" (both 2026-11-10). Visual summary: https://claude.ai/artifact/WVg81RoT62Knr9ox7VCmcM
