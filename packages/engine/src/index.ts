@@ -591,3 +591,4 @@ export type { MythReport } from './analysis/myth.js';
 export { analyzeSacredPlaces } from './analysis/sacredPlaces.js';
 export type { SacredPlace, SacredPlacesReport, StorySite } from './analysis/sacredPlaces.js';
 export { mutateNarrative, narrativeRefOf } from './narrative/NarrativeStore.js';
+export { HostedRun, type HostMapping, type HostedBeing, type PhysicalHost } from './host/index.js';
