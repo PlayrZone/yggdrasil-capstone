@@ -23,8 +23,9 @@ import { brushReduce, NO_BRUSH, shouldScrollToBrush, type Brush } from './roster
 import type { RosterRow } from './roster.js';
 import { cycleCandidate, type PickCandidate } from './crowd.js';
 import { isSpecimenId } from './legibility.js';
+import { VoxelWorldTab } from './voxel/VoxelWorldTab.js';
 
-type Tab = 'world' | 'activity' | 'analysis' | 'society' | 'culture' | 'reports';
+type Tab = 'world' | 'voxel' | 'activity' | 'analysis' | 'society' | 'culture' | 'reports';
 
 const FEED_CAP = 50;
 
@@ -792,7 +793,7 @@ export function App(): React.ReactElement {
   useEffect(() => { client.setSpeed(SPEED_PRESETS[speedIdx]!.mult); }, [client, speedIdx]);
   useEffect(() => {
     tabRef.current = tab;
-    client.setFrames(tab === 'world'); // don't pay for frames nobody is drawing
+    client.setFrames(tab === 'world' || tab === 'voxel'); // don't pay for frames nobody is drawing
   }, [client, tab]);
 
   // A paused world is a still picture, and a still picture does not need sixty
@@ -881,9 +882,9 @@ export function App(): React.ReactElement {
           {version && <span className="ver">v{version}</span>}
         </div>
         <nav className="tabs">
-          {(['world', 'activity', 'analysis', 'society', 'culture', 'reports'] as Tab[]).map((t) => (
+          {(['world', 'voxel', 'activity', 'analysis', 'society', 'culture', 'reports'] as Tab[]).map((t) => (
             <button key={t} className={t === tab ? 'sel' : ''} onClick={() => setTab(t)}>
-              {t === 'world' ? 'World' : t === 'activity' ? 'Live Activity' : t === 'analysis' ? 'Analysis' : t === 'society' ? 'Society' : t === 'culture' ? 'Culture' : 'Reports'}
+              {t === 'world' ? 'World' : t === 'voxel' ? 'Voxel World' : t === 'activity' ? 'Live Activity' : t === 'analysis' ? 'Analysis' : t === 'society' ? 'Society' : t === 'culture' ? 'Culture' : 'Reports'}
             </button>
           ))}
         </nav>
@@ -907,11 +908,12 @@ export function App(): React.ReactElement {
 
       {/* Kept mounted across tabs: rebuilding terrain + 6000 trees on every tab
           switch is a ~100 ms hitch for nothing. Hidden, it draws nothing. */}
-      <div className="body" style={{ display: tab === 'world' ? 'flex' : 'none' }}>
+      {/* The Voxel World tab shares this body so the run controls on the right are the same ones. */}
+      <div className="body" style={{ display: tab === 'world' || tab === 'voxel' ? 'flex' : 'none' }}>
         {/* The world and the table it is linked to are ONE column. The roster
             is docked under the view it brushes, not folded into the right rail
             beside the controls: a linked table belongs to the picture. */}
-        <div className="worldcol">
+        <div className="worldcol" style={{ display: tab === 'world' ? undefined : 'none' }}>
         <div className="stage">
           <canvas ref={canvasCb} className="world3d" />
 
@@ -991,6 +993,8 @@ export function App(): React.ReactElement {
         />
         </div>
 
+        <VoxelWorldTab client={client} active={tab === 'voxel'} running={running} />
+
         <aside className="panel">
           <section className="controls">
             <div className="row">
@@ -999,7 +1003,7 @@ export function App(): React.ReactElement {
             </div>
             <label>Seed<input value={seed} onChange={(e) => setSeed(e.target.value)} disabled={running} /></label>
             <label>Population: {agentCount}
-              <input type="range" min={20} max={256} step={2} value={agentCount} disabled={running} onChange={(e) => setAgentCount(Number(e.target.value))} />
+              <input type="range" min={2} max={256} step={2} value={agentCount} disabled={running} onChange={(e) => setAgentCount(Number(e.target.value))} />
             </label>
             <SpeedLabel client={client} preset={preset} running={running} />
             <div className="speeds">

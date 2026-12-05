@@ -2,6 +2,25 @@
 
 Resume anchor for every `/loop` iteration. Read this first, act on **Next action**, update it before ending the turn.
 
+## Research sandbox directive (Hakim, 2026-12-05) - read first
+
+Hakim revised the 30 November directive: Gahalla becomes a Minecraft-style open-world survival sandbox that is the permanent laboratory, with equal embodiment for humans and beings, real proximity text conversation, and three modes. Full text, recorded verbatim: [docs/unified-lab/DIRECTIVE-2026-12-05.md](../unified-lab/DIRECTIVE-2026-12-05.md). His instruction with it: "I want this to be in my lab not html use opus 5.5 again", then "also give the beings the block bodies we have in the gahalla engine".
+
+**Done 2026-12-05 (one Opus coder, two review rounds by the architect, no critic agent):**
+
+- The lab application has a **Voxel World** tab: the lab's own run drawn on Gahalla's seeded voxel terrain. No second simulation; Run, Pause and Speed are the lab's existing controls. Code: `packages/lab/src/renderer/voxel/`.
+- Each being is a Gahalla block character (the Character Studio figure), with a look generated from its id. Walk or idle follows the run's own activity value. Clicking a label follows that being close up.
+- The Population slider now goes down to 2. A two-being run was checked in the roster, the World tab and the new tab, on the built-in policy with no model.
+- The link to Gahalla is opt-in: one aliased module, `@gahalla/lab-voxel-view`, pointing at the sibling checkout `../GahallaGameEngine` (override `GAHALLA_CHECKOUT`). Without the sibling the lab type-checks, tests and builds as before and the tab says the checkout was not found.
+
+**Limits, stated in the tab itself:** the ground still does not affect what a being does; the run's plane is squeezed to 0.096 m per unit, so a walking body walks nearly in place; bodies are cosmetic and unknown to the mind.
+
+**Known costs:** the lab's page bundle grows from about 1.95 MB to 3.60 MB when Gahalla is present (it carries a second copy of three.js and Gahalla engine code that never runs). The Gahalla file is not type-checked against the lab's interface from this repository, so a mismatch shows only at run time. An installer built on a machine with the sibling present contains compiled Gahalla engine code; Gahalla is a private repository, so publishing such an installer is the owner's decision.
+
+**Lanes:** the pasted directive again says exactly two lanes with critics allowed. On 30 November the owner corrected that to one lane and no critic, and his own words this time ask for one Opus coder, so this ran as one lane. The audit of both codebases is still owed and is the natural second lane when he opens it.
+
+**Not started:** block placing and breaking, inventory, beings acting through Gahalla's mechanics, proximity conversation, the three modes, checkpoints and world cloning, the participant-study protocol.
+
 ## Unified laboratory directive (Hakim, 2026-11-30) - read first
 
 Full text: `docs/unified-lab/DIRECTIVE-2026-11-30.md`. **Gahalla becomes the permanent physical world and research laboratory; Yggdrasil stays the mind, headless and render-independent.** This reverses the 2026-11-10 decision to set the Gahalla world track aside; the frozen lab 3D viewer stays frozen (Gahalla's renderer replaces it).

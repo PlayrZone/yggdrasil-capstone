@@ -7,7 +7,8 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "baseUrl": ".",
     "paths": {
-      "@yggdrasil/engine": ["../engine/src/index.ts"]
+      "@yggdrasil/engine": ["../engine/src/index.ts"],
+      "@gahalla/lab-voxel-view": ["src/renderer/voxel/gahallaAbsent.ts"]
     }
   },
   "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx"]

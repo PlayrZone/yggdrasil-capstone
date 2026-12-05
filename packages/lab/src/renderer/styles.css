@@ -618,3 +618,15 @@ button.danger { background: #3a2326; border-color: #5b3030; }
   .roster .rbar-top { padding: 4px 8px; }
   .roster .rbody { min-height: 0; }
 }
+
+/* Voxel World tab: the lab's run drawn by the Gahalla engine (src/renderer/voxel). */
+.voxelcanvas { position: relative; flex: 1; min-height: 0; display: flex; }
+.voxel-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.voxel-labels .label {
+  position: absolute; transform: translate(-50%, -100%); white-space: nowrap;
+  font-size: 11px; color: #fff; background: rgba(10, 12, 18, 0.75); padding: 2px 6px; border-radius: 3px;
+}
+.voxelcaption { flex: 0 0 auto; font-size: 12px; color: var(--muted); }
+.voxelcaption p { margin: 0 0 4px; }
+.voxelcaption b { color: var(--text); }
+.voxelcaption .vwarn { color: #e09a3a; }
