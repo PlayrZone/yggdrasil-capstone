@@ -4,7 +4,12 @@ import { WORLD } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
 import { GOAL_NONE, goalWord } from '../sim/protocol.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
-import type { VoxelBeing, VoxelViewHandle } from './seam.js';
+import type { VoxelBeing, VoxelBlockEdit, VoxelViewHandle } from './seam.js';
+
+/** How far one Q / E press turns the camera. */
+const TURN_STEP = Math.PI / 12;
+/** Edits listed in the caption, newest first. */
+const RECENT_EDITS = 5;
 
 /** The last thing a frame said about one being. Dead or dropped beings keep their last record, marked not alive. */
 interface Seen {
@@ -40,10 +45,12 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const seen = useRef(new Map<number, Seen>());
   const names = useRef(new Map<number, string>());
   const runningRef = useRef(running);
+  const tickRef = useRef(0);
   const [info, setInfo] = useState<VoxelViewHandle['info'] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0 });
   const [followed, setFollowed] = useState<number | null>(null);
+  const [edits, setEdits] = useState<{ count: number; recent: readonly VoxelBlockEdit[] }>({ count: 0, recent: [] });
 
   useEffect(() => { runningRef.current = running; }, [running]);
 
@@ -61,6 +68,8 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   useEffect(
     () =>
       client.onFrame((f) => {
+        tickRef.current = f.tick;
+        viewRef.current?.setTick(f.tick);
         for (const n of f.names) names.current.set(n.id, n.name);
         for (const s of seen.current.values()) s.alive = false;
         const a = f.arrays;
@@ -97,6 +106,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       if (!canvas || !labels || viewRef.current) return;
       try {
         const view = create(canvas, labels);
+        view.setTick(tickRef.current);
         viewRef.current = view;
         setInfo(view.info);
       } catch (e) {
@@ -140,11 +150,28 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     return () => cancelAnimationFrame(raf);
   }, [active, info]);
 
-  // Esc stops following, while this tab is showing.
+  // The caption's edit record, refreshed by the view after every edit and reset.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!info || !view) return;
+    const update = (): void => {
+      const log = view.editLog();
+      setEdits({ count: log.length, recent: log.slice(-RECENT_EDITS).reverse() });
+    };
+    update();
+    return view.onEditsChanged(update);
+  }, [info]);
+
+  // Esc stops following; Q / E turn the camera — while this tab is showing.
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') viewRef.current?.setFollow(null);
+      const target = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const key = e.key.toLowerCase();
+      if (key === 'q') viewRef.current?.rotateCamera(TURN_STEP);
+      else if (key === 'e') viewRef.current?.rotateCamera(-TURN_STEP);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -173,7 +200,31 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           {followed === null
             ? 'click a label to follow that being close up'
             : <>following <b>#{followed}</b> — click its label again or press Esc to see everyone</>}
-          {' '}· scroll to zoom
+          {' '}· scroll to zoom · Q / E turn the camera
+        </p>
+        <p>
+          <b>Left-click</b> removes the block under the pointer, <b>right-click</b> places a stone block against the face
+          under the pointer · blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size; the world is not rescaled to 1 m) ·
+          edits recorded: <b>{edits.count}</b>
+          {edits.recent.length > 0 && (
+            <>
+              {' '}· latest:{' '}
+              {edits.recent.map((e, i) => (
+                <span key={edits.count - i}>
+                  {i > 0 && '; '}tick {e.tick} {e.by} {e.action} ({e.block.x}, {e.block.y}, {e.block.z})
+                </span>
+              ))}
+            </>
+          )}{' '}
+          <button onClick={() => viewRef.current?.resetWorld()}>Reset world</button>
+        </p>
+        <p className="vnote">
+          The edit record lives in memory only: it is not saved to disk, and closing the lab or pressing Reset world (which
+          rebuilds the terrain from its seed) loses it. A tick is the lab run&apos;s tick when the edit was made; the record is not
+          cleared when a new run starts. There is no inventory yet: removed blocks vanish and placed blocks come from nowhere.
+          Only you can edit — the beings cannot dig or build yet. A being is drawn standing on the top face of the highest block
+          at its position, so it drops one block when the block under it is removed and stands on top of a block placed there,
+          but the ground still does not affect what a being decides: its mind does not know about blocks or edits.
         </p>
         <p className="vnote">
           The ground does not yet affect what a being does: the run still simulates on its own flat {WORLD}-unit plane,

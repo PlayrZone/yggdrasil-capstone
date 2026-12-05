@@ -24,16 +24,40 @@ export interface VoxelBeing {
   readonly moving: boolean;
 }
 
+/** One entry of the Gahalla world's edit record (in memory only). */
+export interface VoxelBlockEdit {
+  /** The lab run's tick when the edit was made. */
+  readonly tick: number;
+  /** Only the human can edit in this step. */
+  readonly by: 'human';
+  readonly action: 'break' | 'place';
+  /** Integer block coordinates, z up. */
+  readonly block: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 export interface VoxelViewHandle {
   readonly info: {
     readonly terrainId: string;
     readonly metresPerUnit: number;
     readonly sizeM: { readonly x: number; readonly y: number };
+    readonly meshStyle: 'smooth' | 'blocky';
+    /** Edge length of one block, metres (the engine's voxel size). */
+    readonly blockM: number;
   };
   setBeings(list: readonly VoxelBeing[]): void;
+  /** The run tick that edits made from now on are recorded at. */
+  setTick(tick: number): void;
   /** The being the camera follows close up, or null while it frames everyone. Clicking a label toggles it. */
   readonly followId: number | null;
   setFollow(id: number | null): void;
+  /** Turn the camera around its target, radians. */
+  rotateCamera(radians: number): void;
+  /** Every edit since the world was built or last reset, oldest first. Left-click breaks, right-click places, on the canvas. */
+  editLog(): readonly VoxelBlockEdit[];
+  /** Called after every edit and every reset; returns an unsubscribe. */
+  onEditsChanged(listener: () => void): () => void;
+  /** Clears the record and rebuilds the terrain from its seed. */
+  resetWorld(): void;
   /** Draws one frame; sizes itself to the canvas's CSS box. */
   render(): void;
   dispose(): void;

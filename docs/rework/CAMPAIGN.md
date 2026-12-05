@@ -13,6 +13,13 @@ Hakim revised the 30 November directive: Gahalla becomes a Minecraft-style open-
 - The Population slider now goes down to 2. A two-being run was checked in the roster, the World tab and the new tab, on the built-in policy with no model.
 - The link to Gahalla is opt-in: one aliased module, `@gahalla/lab-voxel-view`, pointing at the sibling checkout `../GahallaGameEngine` (override `GAHALLA_CHECKOUT`). Without the sibling the lab type-checks, tests and builds as before and the tab says the checkout was not found.
 
+**Block world (same day, on the owner's "I want it to be Minecraft", same single lane):**
+
+- The tab now draws the terrain as blocks (0.75 m, Gahalla's voxel size) and a being stands on the top face of the highest block under it.
+- Left-click removes one block, right-click places one, through Gahalla's existing `WorldEditSession`. Every edit goes into an ordered record with the run's tick; the tab shows the record and a Reset world button.
+- Gahalla-side tests: removing or placing under a being moves its ground by exactly one block; replaying the record on a fresh world from the same seed gives the same ground; reset returns the unedited ground.
+- Limits: the record is in memory only and does not say which run a tick belongs to; only the human can edit; no inventory, so blocks vanish and appear from nowhere; the mind does not know about blocks.
+
 **Limits, stated in the tab itself:** the ground still does not affect what a being does; the run's plane is squeezed to 0.096 m per unit, so a walking body walks nearly in place; bodies are cosmetic and unknown to the mind.
 
 **Known costs:** the lab's page bundle grows from about 1.95 MB to 3.60 MB when Gahalla is present (it carries a second copy of three.js and Gahalla engine code that never runs). The Gahalla file is not type-checked against the lab's interface from this repository, so a mismatch shows only at run time. An installer built on a machine with the sibling present contains compiled Gahalla engine code; Gahalla is a private repository, so publishing such an installer is the owner's decision.
