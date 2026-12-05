@@ -1,5 +1,14 @@
 # Yggdrasil Lab
 
+## COS650 Capstone — Milestone 4: the laboratory world inside the lab
+
+- **Build under evaluation:** Yggdrasil Lab **v0.3.10**, tag [`milestone-4-block-world`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-4-block-world). Installer: [YggdrasilLab-Setup-0.3.10.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-4-block-world/YggdrasilLab-Setup-0.3.10.exe) (unsigned; Windows SmartScreen asks to confirm).
+- **Scope change, documented:** the Gahalla engine is to become a block-building sandbox that is the research laboratory, shared by people and artificial-life individuals. Directive: [docs/unified-lab/DIRECTIVE-2026-12-05.md](docs/unified-lab/DIRECTIVE-2026-12-05.md).
+- **New in the lab:** a **Voxel World** tab, [`packages/lab/src/renderer/voxel`](packages/lab/src/renderer/voxel/) — the lab's own run on a block world; each being has a block body; a person can remove and place blocks; every edit is recorded and replays to the same world. The Population control now goes down to 2.
+- **Evidence and research record:** [docs/capstone/m4-block-world](docs/capstone/m4-block-world/README.md).
+- **Project management:** [Trello board](https://trello.com/b/JwO9UkwO/yggdrasil-cos650-capstone-week-2-nov-2026).
+- **Not claimed:** only a person can edit; there is no inventory; the beings do not know the world has blocks; no conversation with a human; no learning result.
+
 ## COS650 Capstone — Milestone 3: unified research laboratory, first slice
 
 - **Build under evaluation:** Yggdrasil Lab **v0.3.9**, tag [`milestone-3-unified-lab`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-3-unified-lab). Installer: [YggdrasilLab-Setup-0.3.9.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-3-unified-lab/YggdrasilLab-Setup-0.3.9.exe) (unsigned; Windows SmartScreen asks to confirm).

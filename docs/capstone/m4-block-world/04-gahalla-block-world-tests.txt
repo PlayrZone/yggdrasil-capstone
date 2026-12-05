@@ -1,0 +1,74 @@
+gahalla commit: 9951f86e2964a946ee8d78dd1f3d09d656dfe036   (private repository, local branch feat/render3d-voxel-world)
+gahalla code dirty: no   (engine/, packages/, playground/)
+yggdrasil engine read from: sibling checkout YggdrasilLab, commit 1abefaba0f6edbaa4e14b372b37002722fd763a2
+started:  2026-12-05T23:25:56Z
+----------------------------------------------------------------
+### pnpm exec vitest run --config packages/boot/vitest.config.ts --reporter=verbose
+
+ RUN  v2.1.9 C:/dev/GahallaGameEngine/packages/boot
+
+stdout | src/lab/labBridge.test.ts > lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically
+terrain gahalla-voxel:my-first-world:256x256 (worldgen seed "my-first-world", 192x192 m, sea z 7.50); run seed "unified-lab-first-slice", plane scale 0.096 m/unit
+beings alive 2/2 at tick 1200 (founders 2); sampled every 50 ticks
+being 1828 "Gahallian #1828" (body name ""): alive; start (38.9, 136.0, z 18.00) -> end (45.1, 136.1, z 18.00); path 33.4 m, net 6.2 m; z 18.00..18.38; intents seen: -,MoveTo,Idle
+being 1829 "Gahallian #1829" (body name ""): alive; start (99.1, 123.0, z 20.25) -> end (106.0, 126.7, z 21.00); path 31.5 m, net 7.8 m; z 19.50..21.00; intents seen: -,MoveTo,Idle
+z over all samples: min 18.00 m, max 21.00 m; same-seed repeat identical: yes
+wall time: 341 ms (terrain build + 1200 ticks), repeat 306 ms
+
+ ✓ src/lab/labBridge.test.ts > lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically 650ms
+ ✓ src/lab/labBridge.test.ts > lab bridge — cosmetic block bodies > derives one stable body per being id, different between ids
+stdout | src/lab/labBlocks.test.ts > lab block world — the human edits, the world records (headless) > stands beings on the top face of the highest cube, which is not what surfaceZ says
+block edge 0.75 m; blocky surfaceZ (interpolated, nearest-sample column) vs block top: max |gap| 1.500 m over the sample grid
+
+ ✓ src/lab/labBlocks.test.ts > lab block world — the human edits, the world records (headless) > stands beings on the top face of the highest cube, which is not what surfaceZ says 342ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the human edits, the world records (headless) > removing the block under a being lowers its ground by exactly one block; placing raises it by one 371ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the human edits, the world records (headless) > replaying the record onto a fresh world from the same seed gives the same ground 1245ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the human edits, the world records (headless) > reset clears the record and returns the unedited ground 562ms
+
+ Test Files  2 passed (2)
+      Tests  6 passed (6)
+   Start at  17:25:57
+   Duration  4.26s (transform 1.28s, setup 0ms, collect 3.44s, tests 3.19s, environment 0ms, prepare 137ms)
+
+### exit code: 0
+
+### engine: vitest run test/voxel-terrain-runtime.test.ts test/world-runtime.test.ts --reporter=verbose
+
+ RUN  v2.1.9 C:/dev/GahallaGameEngine/engine
+
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > reports the surface at the field height
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > remaps axes correctly for asymmetric worlds
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > samples out-of-bounds as air so controllers fall outward
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > replaying the same delta list reproduces the same world (V2 invariant)
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > blocky terrain: box edits and the block-top query > blockTopZ is the top face of the highest solid cube; surfaceZ is the interpolated crossing
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > blocky terrain: box edits and the block-top query > a half-voxel boxdig removes exactly one cube, a boxbuild adds exactly one
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > blocky terrain: box edits and the block-top query > folds a box at the voxel samples exactly as the streaming path does
+ ✓ test/voxel-terrain-runtime.test.ts > createVoxelTerrain (z-up adapter) > applyEdit dig lowers the surface and build raises it back
+ ✓ test/world-runtime.test.ts > WorldRuntime input helpers > maps WASD/arrows to forward/right intent
+ ✓ test/world-runtime.test.ts > WorldRuntime input helpers > ORs the host's extra bindings into the standard map
+ ✓ test/world-runtime.test.ts > WorldRuntime input helpers > moveVector is camera-relative (yaw 0 walks toward -y)
+ ✓ test/world-runtime.test.ts > WorldRuntime input helpers > applyZoom clamps to the configured range
+ ✓ test/world-runtime.test.ts > createWorldRuntime > replays edit deltas onto the fresh terrain in order
+ ✓ test/world-runtime.test.ts > createWorldRuntime > adds terrain + water + hero to the scene and dispose removes them all
+ ✓ test/world-runtime.test.ts > createWorldRuntime > drives hero glue with the world(x,y,z) → three(x,z,y) remap
+ ✓ test/world-runtime.test.ts > createWorldRuntime > prefers hero.driveLocomotion (dt + planar speed) over pose when present (E2)
+ ✓ test/world-runtime.test.ts > createWorldRuntime > hands the hero a terrain height query for foot IK, and takes it back (A5)
+ ✓ test/world-runtime.test.ts > createWorldRuntime > writes the orbit camera into its Camera3D entity (target + offset)
+ ✓ test/world-runtime.test.ts > createWorldRuntime > creates no camera entity for scene-provided cameras until setCameraSpec
+ ✓ test/world-runtime.test.ts > createWorldRuntime > respawns a fallen player onto the live terrain surface
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > renders smooth motion at 144 Hz over a 60 Hz simulation
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > renders smooth motion at 48 Hz over a 60 Hz simulation
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > never renders off the segment between the two bracketing fixed states
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > puts the same wall-clock instant in the same place at any refresh rate
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > snaps instead of sliding when a HOST teleports the player mid-run
+ ✓ test/world-runtime.test.ts > createWorldRuntime > fixed-step render interpolation > snaps instead of sliding when the player respawns (no lerp across a warp)
+ ✓ test/world-runtime.test.ts > createWorldRuntime > streams smooth worlds (streaming handle + focus/update per frame)
+
+ Test Files  2 passed (2)
+      Tests  27 passed (27)
+   Start at  17:26:02
+   Duration  543ms (transform 119ms, setup 0ms, collect 258ms, tests 82ms, environment 0ms, prepare 186ms)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-05T23:26:02Z

@@ -1,0 +1,90 @@
+commit:   e6173c774a7975d9bf63bd8b932604141c9a6266
+dirty:    no
+started:  2026-12-05T23:21:46Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  typecheck + full test suites (engine, db, mcp-server, lab)
+----------------------------------------------------------------
+
+### pnpm --filter @yggdrasil/engine typecheck
+
+> @yggdrasil/engine@0.1.0 typecheck C:\dev\yggdrasil-capstone\packages\engine
+> tsc -p tsconfig.json --noEmit
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/engine test
+  n=10 EXCHANGEABLE, lognormal magnitudes: permutation 0.0517 · sign 0.0220 · BOTH REQUIRED 0.0147
+  n=10 MEAN-ZERO SKEWED (NOT exchangeable): permutation 0.1503 · sign 0.1347 · BOTH REQUIRED 0.0933
+  the assumption is SIGN SYMMETRY, not a list of distributions.
+
+ ✓ test/eval-cluster.test.ts (13 tests) 197154ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > reproduces the reviewer's pseudo-replication on the OLD pair-level rule, and holds alpha on the new one 1560ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > prices what the cluster rule COSTS, so the pilot can size for it 195405ms
+ ✓ test/materials.test.ts (4 tests) 2ms
+
+ Test Files  65 passed (65)
+      Tests  941 passed (941)
+   Start at  17:21:49
+   Duration  215.03s (transform 1.30s, setup 0ms, collect 15.73s, tests 534.93s, environment 7ms, prepare 5.20s)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/db test
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:90968) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ test/research-db.test.ts (16 tests) 35ms
+ ✓ test/bounded-query.test.ts (8 tests) 5100ms
+   ✓ time-bounded query (killable child) > kills the child on a runaway query and the PID is really gone 917ms
+   ✓ time-bounded query (killable child) > leaves zero extra processes after ten runaway queries in a row 3212ms
+   ✓ time-bounded query (killable child) > honours a per-call timeout and passes parameters through 477ms
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  17:25:25
+   Duration  5.40s (transform 66ms, setup 0ms, collect 126ms, tests 5.14s, environment 0ms, prepare 171ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/mcp-server test
+ ✓ test/evalTools.test.ts (12 tests) 7918ms
+   ✓ the eval tools are registered and free by default > runs an A/B on the free mocks and reports paired differences with a manifest 929ms
+   ✓ the eval tools are registered and free by default > runs the four-arm decomposition when asked for it 1397ms
+   ✓ the eval tools are registered and free by default > separates the mock populations through the probe tool 1000ms
+   ✓ the eval tools are registered and free by default > judges blinded traces by the PAIR, and says what that many pairs could decide 1068ms
+   ✓ the paid path needs allowPaid AND a named budget > runs the real provider client over the stub and charges every call 806ms
+   ✓ the MCP surface cannot touch the human override file > never creates it, whatever is asked of any tool 1741ms
+ ✓ test/reports.test.ts (3 tests) 8ms
+
+ Test Files  5 passed (5)
+      Tests  37 passed (37)
+   Start at  17:25:31
+   Duration  8.43s (transform 865ms, setup 0ms, collect 3.00s, tests 12.77s, environment 1ms, prepare 417ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab typecheck
+
+> @yggdrasil/lab@0.3.10 typecheck C:\dev\yggdrasil-capstone\packages\lab
+> tsc -p tsconfig.node.json && tsc -p tsconfig.web.json
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab test
+ ✓ test/llmBridge.test.ts (43 tests) 17ms
+ ✓ test/settings.test.ts (12 tests) 63ms
+ ✓ test/round7.test.ts (12 tests) 8ms
+ ✓ test/ipcGuards.test.ts (95 tests) 848ms
+   ✓ validateThinkPrompt > refuses an object of a million strangers at the price of one enumeration 710ms
+ ✓ test/simHost.test.ts (31 tests) 1068ms
+ ✓ test/protocol.test.ts (14 tests) 4ms
+ ✓ test/reportsIpc.test.ts (3 tests) 7ms
+
+ Test Files  11 passed (11)
+      Tests  511 passed (511)
+   Start at  17:25:45
+   Duration  2.59s (transform 1.00s, setup 0ms, collect 3.07s, tests 2.45s, environment 1ms, prepare 903ms)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-05T23:25:48Z

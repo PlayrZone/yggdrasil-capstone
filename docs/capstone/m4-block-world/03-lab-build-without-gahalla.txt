@@ -1,0 +1,25 @@
+commit:   e6173c774a7975d9bf63bd8b932604141c9a6266
+dirty:    no
+started:  2026-12-05T23:25:48Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  GAHALLA_CHECKOUT=<a path that does not exist>: lab typecheck, then electron-vite build
+----------------------------------------------------------------
+### typecheck
+
+> @yggdrasil/lab@0.3.10 typecheck C:\dev\yggdrasil-capstone\packages\lab
+> tsc -p tsconfig.node.json && tsc -p tsconfig.web.json
+
+### exit code: 0
+### build
+vite v6.4.3 building for production...
+transforming...
+✓ 191 modules transformed.
+rendering chunks...
+../../out/renderer/index.html                     0.71 kB
+../../out/renderer/assets/worker-C93sHu0j.js    434.35 kB
+../../out/renderer/assets/index-D56W-8gC.css     38.97 kB
+../../out/renderer/assets/index-CQrP0ARD.js   1,948.20 kB
+✓ built in 1.74s
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-05T23:25:56Z

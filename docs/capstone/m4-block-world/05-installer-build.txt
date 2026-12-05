@@ -1,0 +1,28 @@
+commit:   e6173c774a7975d9bf63bd8b932604141c9a6266
+dirty:    no
+started:  2026-12-05T23:26:03Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  pnpm --filter @yggdrasil/lab build:win
+----------------------------------------------------------------
+gahalla commit bundled: 9951f86e2964a946ee8d78dd1f3d09d656dfe036
+  • loaded configuration  file=C:\dev\yggdrasil-capstone\packages\lab\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\Yggdrasil Lab.exe
+  • signing with signtool.exe  path=dist\win-unpacked\Yggdrasil Lab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building        target=nsis file=dist\YggdrasilLab-Setup-0.3.10.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\win-unpacked\resources\elevate.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\__uninstaller-nsis-@yggdrasillab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\YggdrasilLab-Setup-0.3.10.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\YggdrasilLab-Setup-0.3.10.exe.blockmap
+exit code: 0  finished: 2026-12-05T23:26:28Z
+-rwxr-xr-x 1 hakim 197609 84168040 Dec  5 17:26 packages/lab/dist/YggdrasilLab-Setup-0.3.10.exe
+-rwxr-xr-x 1 hakim 197609 83821988 Nov 20 08:36 packages/lab/dist/YggdrasilLab-Setup-0.3.8.exe
+-rwxr-xr-x 1 hakim 197609 83822058 Nov 30 08:10 packages/lab/dist/YggdrasilLab-Setup-0.3.9.exe
+9fc9397c8549ed00ca44c85a03633d4c0ddf7a550a6be64e2240c9e4f6f42232 *packages/lab/dist/YggdrasilLab-Setup-0.3.10.exe

@@ -1,0 +1,12 @@
+packaged exe: Yggdrasil Lab.exe pid 123588
+version label: v0.3.10
+mind at boot: "mind: reflex"
+mind after New world: "mind: reflex"
+shot packaged-1-block-world-two-beings.png
+follow: #1828 (Eskeisk) · walking · goal: move to · well
+shot packaged-2-follow-before-edit.png
+after left-click at (308, 429): Left-click removes the block under the pointer, right-click places a stone block against the face under the pointer · blocks are 0.75 m cubes (the engine's voxel size; the world is not rescaled to 1 m) · edits recorded: 1 · latest: tick 88 human break (150, 186, 25) Reset world
+shot packaged-3-after-break.png
+after right-click at the same point: Left-click removes the block under the pointer, right-click places a stone block against the face under the pointer · blocks are 0.75 m cubes (the engine's voxel size; the world is not rescaled to 1 m) · edits recorded: 2 · latest: tick 88 human place (150, 186, 25); tick 88 human break (150, 186, 25) Reset world
+shot packaged-4-after-place.png
+closed pid 123588
