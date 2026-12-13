@@ -2,6 +2,20 @@
 
 Resume anchor for every `/loop` iteration. Read this first, act on **Next action**, update it before ending the turn.
 
+## Shared world, hearing, inventory (Hakim, 2026-12-12) - read first
+
+Hakim's words: "milestone 5 i want the ai to talk to each other, i need world stuff, biomes, trees, animals, inventory for the ai the stuff minecraft has that we havent added yet. and communication i can communicate and they can communicate. Im aware theres no ai trained yet but have this system ready". One lane, one Opus coder, no critic, two beings, no paid calls. A read-only audit of both codebases came first and found most of it already existed inside the run and had never been drawn.
+
+- **Done, four steps, each reviewed and re-run by the architect:**
+  1. *The block world is the run's own world.* Terrain from the run's `regionAt` / `heightAt` / `isWater` (coast sand, wetland clay, mountain stone, else grass); the run's 1,827 resource nodes drawn as trees, bushes, boulders and markers; its wildlife as box-built animals. Nothing decorative.
+  2. *Ground view at true scale* (1 run unit = 1 m, a 192 m window that follows its subject and is rebuilt near an edge; edits recorded in run-space block indices so they survive a move) and *a body for the person* ("Enter the world", WASD 1.5 m/s, Shift 5 m/s, block edits within 4 m). The squeezed whole-world picture stays as a look-only overview.
+  3. *Hearing* - first part of S4 F6. Engine: `ThinkInput.heard` (words a being heard others say; at most 6, not older than 1,200 ticks; shown in the prompt only when non-empty; never knowledge) and `Experiment.sayAt` (the person speaks at a place; hearers resolved by the run's own perception; speaker id -1). Lab: Say box, words above the speaker, transcript with hearers and distances. Design note: `docs/unified-lab/HEARING-2026-12-12.md`.
+  4. *Inventory.* The run's own per-being inventories reach the tab as a change list; the person's inventory is breaks minus places in the edit record (a place is refused without a unit). Day and night follow the run; the run's structures are drawn as block shelters.
+- **Checks:** engine 955 tests (941 + 14 hearing), four baseline fingerprints unchanged, lab 513, Gahalla lab-bridge 20, all type-checks clean, lab builds without Gahalla.
+- **Limits, stated plainly:** no trained model exists and no model was called; the built-in policy has no language - its only words are five fixed phrases and it does not answer. The end-to-end exchange is proven with scripted test minds only. The beings hear the person but cannot see the body. A block edit changes the picture, never the run; beings cannot dig or build blocks (the run's Dig event exists and is not yet forwarded). The person cannot gather from the run's nodes or trade with a being. Resource stock is not drawn. Not done from F6: a `speech` memory origin, linking an answer to its request, contamination measurement.
+- **Research order is unchanged:** M02 (unfamiliar materials) is still the first experiment and is not built. This step is groundwork for it and for S01.
+- **Still owed:** the dependency map and migration plan from 2026-11-30; a participant-study protocol.
+
 ## Research sandbox directive (Hakim, 2026-12-05) - read first
 
 Hakim revised the 30 November directive: Gahalla becomes a Minecraft-style open-world survival sandbox that is the permanent laboratory, with equal embodiment for humans and beings, real proximity text conversation, and three modes. Full text, recorded verbatim: [docs/unified-lab/DIRECTIVE-2026-12-05.md](../unified-lab/DIRECTIVE-2026-12-05.md). His instruction with it: "I want this to be in my lab not html use opus 5.5 again", then "also give the beings the block bodies we have in the gahalla engine".
