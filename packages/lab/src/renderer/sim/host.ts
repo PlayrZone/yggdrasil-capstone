@@ -1,5 +1,6 @@
 import {
   Experiment,
+  OUTSIDE_SPEAKER_ID,
   TICKS_PER_DAY,
   TICKS_PER_SEASON,
   TICKS_PER_YEAR,
@@ -26,6 +27,7 @@ import {
   isDetached,
   KindCodec,
   resourceBuffers,
+  SPEECH_HEARERS_CAP,
   STAGE_ADULT,
   STAGE_CHILD,
   STAGE_ELDER,
@@ -406,6 +408,13 @@ export class SimHost {
       case 'idea':
         this.exp?.giveIdea(cmd.text, cmd.targetId);
         break;
+      case 'say':
+        // A paused world sends no frames on its own, so the words go out now.
+        if (this.exp?.sayAt(cmd.text, cmd.x, cmd.y, cmd.targetId) && !this.running) {
+          this.emitFrame(this.now());
+          this.emitStats();
+        }
+        break;
       case 'query':
         this.answer(cmd.reqId, cmd.request);
         break;
@@ -495,6 +504,11 @@ export class SimHost {
     this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerEdges) : null;
     const exp = new Experiment({ seed, agentCount: population, ...(this.backend ? { mindBackend: this.backend } : {}) });
     this.exp = exp;
+    // Utterances are taken as they happen: who heard one is a question about
+    // where everyone stood at that moment, which a later scan cannot answer.
+    exp.bus.on((e) => {
+      if (e.type === 'UtteranceSpoken') this.queueSpeech(exp, e);
+    });
     this.animalKinds = new KindCodec(); // a new world names its own wildlife
     this.accumulator = 0;
     this.lastPump = 0;
@@ -798,8 +812,8 @@ export class SimHost {
 
   /**
    * The events the world view draws rather than prints: a death leaves a mark,
-   * an utterance leaves a ripple aimed at whoever was listening, and violence
-   * shows on the body it landed on for a while afterwards.
+   * and violence shows on the body it landed on for a while afterwards.
+   * Utterances are queued as they happen instead (`queueSpeech`).
    *
    * Collected only while something is drawing — on another tab these would be
    * a queue of transients nobody will ever see.
@@ -812,12 +826,6 @@ export class SimHost {
             this.deathQueue.push({ id: e.actorId, x: e.x, y: e.y });
           }
           break;
-        case 'UtteranceSpoken': {
-          if (!this.framesOn || this.speechQueue.length >= CHANGE_QUEUE_CAP) break;
-          const heard = e.targetIds.length > 0 ? this.tracks.get(e.targetIds[0]!) : undefined;
-          this.speechQueue.push({ id: e.actorId, x: e.x, y: e.y, to: heard ? { x: heard.x, y: heard.y } : null });
-          break;
-        }
         case 'WasAttacked':
         case 'AttackedByPredator': {
           const t = this.tracks.get(e.actorId);
@@ -830,12 +838,36 @@ export class SimHost {
     }
   }
 
+  /**
+   * One utterance for the frame: who said what, and who heard it — the living
+   * beings the run's perception put in earshot when it was said, nearest first.
+   */
+  private queueSpeech(exp: Experiment, e: SimEvent): void {
+    if (!this.framesOn || this.speechQueue.length >= CHANGE_QUEUE_CAP) return;
+    const addressed = e.targetIds.length > 0 ? this.tracks.get(e.targetIds[0]!) : undefined;
+    const utt = e.payload['utterance'] as { speechAct?: string; text?: string } | undefined;
+    const hearers = exp.hearersOf(e).sort((a, b) => a.distance - b.distance || a.id - b.id);
+    this.speechQueue.push({
+      id: e.actorId,
+      x: e.x,
+      y: e.y,
+      to: addressed ? { x: addressed.x, y: addressed.y } : null,
+      tick: e.tick,
+      speaker: e.actorId === OUTSIDE_SPEAKER_ID ? 'person' : e.actorId,
+      speechAct: utt?.speechAct ?? 'unknown',
+      text: typeof utt?.text === 'string' && utt.text.length > 0 ? utt.text : null,
+      hearers: hearers.slice(0, SPEECH_HEARERS_CAP).map((h) => ({ id: h.id, distance: Math.round(h.distance * 10) / 10 })),
+      hearersTotal: hearers.length,
+    });
+  }
+
   private feedItem(exp: Experiment, e: SimEvent): FeedItem {
     const seq = ++this.feedSeq;
     const day = Math.floor(e.tick / TICKS_PER_DAY) + 1;
     const utt = e.payload['utterance'] as { text?: string } | undefined;
     if (e.type === 'UtteranceSpoken' && utt?.text) {
-      return { seq, day, kind: 'speech', who: exp.nameOf(e.actorId), whoId: e.actorId, text: utt.text };
+      const who = e.actorId === OUTSIDE_SPEAKER_ID ? 'you (outside the run)' : exp.nameOf(e.actorId);
+      return { seq, day, kind: 'speech', who, whoId: e.actorId, text: utt.text };
     }
     return { seq, day, kind: 'event', who: exp.nameOf(e.actorId), whoId: e.actorId, text: eventPhrase(e.type, e.payload) };
   }

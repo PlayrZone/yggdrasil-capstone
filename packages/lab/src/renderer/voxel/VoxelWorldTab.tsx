@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createLabVoxelView } from '@gahalla/lab-voxel-view';
-import { WORLD } from '@yggdrasil/engine';
+import { CLASSIC_SCALE, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
-import { GOAL_NONE, KIND_UNKNOWN, goalWord } from '../sim/protocol.js';
+import { GOAL_NONE, KIND_UNKNOWN, goalWord, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
 import type { VoxelAnimal, VoxelBeing, VoxelBlockEdit, VoxelResources, VoxelViewHandle, VoxelViewState } from './seam.js';
 
@@ -12,6 +12,46 @@ const TURN_STEP = Math.PI / 12;
 const RECENT_EDITS = 5;
 /** Run ticks per real second at 1× (one sim-day of 2400 ticks per 2 real hours, `sim/host.ts`). */
 const TICKS_PER_SECOND_AT_1X = 2400 / 7200;
+/** A being's walk in the run, metres per run tick (the lab runs the classic scale). */
+const BEING_WALK_M_PER_TICK = CLASSIC_SCALE.moveSpeed;
+/** Utterances kept in the transcript, newest first. */
+const TRANSCRIPT_MAX = 30;
+
+/** The run's hearing radius at a tick (its perception radius, classic scale), metres. */
+function hearingRadius(tick: number): number {
+  return isNight(tick) ? CLASSIC_SCALE.perceptionNight : CLASSIC_SCALE.perceptionDay;
+}
+
+/** One utterance as the transcript shows it. */
+interface TranscriptLine {
+  key: number;
+  tick: number;
+  speaker: number | 'person';
+  speechAct: string;
+  text: string | null;
+  hearers: readonly SpeechHearer[];
+  hearersTotal: number;
+  /** For a being's utterance: where the person's body stood relative to the same hearing radius (worked out here, not by the run). */
+  you: { distance: number; radius: number } | 'absent' | null;
+}
+
+function transcriptLine(key: number, s: SpeechEvent, person: { x: number; y: number } | null): TranscriptLine {
+  const radius = hearingRadius(s.tick);
+  const you = s.speaker === 'person' ? null : person ? { distance: Math.hypot(person.x - s.x, person.y - s.y), radius } : 'absent';
+  return { key, tick: s.tick, speaker: s.speaker, speechAct: s.speechAct, text: s.text, hearers: s.hearers, hearersTotal: s.hearersTotal, you };
+}
+
+/** What was said, labelled for what it is: shared rules and stories are the engine copying a store, not language. */
+function wordsOf(l: TranscriptLine): React.ReactNode {
+  const quoted = l.text === null ? null : <>“{l.text}”</>;
+  if (l.speechAct === 'share-knowledge') {
+    return <>the engine passing on a rule this being holds{quoted ? <> — words filled into a template from that rule, not language: {quoted}</> : ' (no words)'}</>;
+  }
+  if (l.speechAct === 'share-episode') {
+    return <>the engine retelling a story this being carries{quoted ? <>: {quoted}</> : ' (no words)'}</>;
+  }
+  return quoted ?? '(no words)';
+}
 
 /** The view's state as the caption shows it: positions to 0.1 m, so walking re-renders the caption at most every 0.1 m. */
 function captionKey(s: VoxelViewState): string {
@@ -22,11 +62,12 @@ function captionKey(s: VoxelViewState): string {
   });
 }
 
-/** -1..1 walk input from the movement keys held down. */
-function moveFrom(keys: ReadonlySet<string>): { forward: number; right: number } {
+/** -1..1 walk input from the movement keys held down; Shift runs. */
+function moveFrom(keys: ReadonlySet<string>): { forward: number; right: number; fast: boolean } {
   return {
     forward: (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0),
     right: (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0),
+    fast: keys.has('shift'),
   };
 }
 
@@ -79,6 +120,9 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const inWorldRef = useRef(false);
   const held = useRef(new Set<string>());
   const [edits, setEdits] = useState<{ count: number; recent: readonly VoxelBlockEdit[] }>({ count: 0, recent: [] });
+  const [transcript, setTranscript] = useState<readonly TranscriptLine[]>([]);
+  const lineSeq = useRef(0);
+  const [sayText, setSayText] = useState('');
 
   useEffect(() => { runningRef.current = running; }, [running]);
 
@@ -87,6 +131,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       client.onWorld((w) => {
         seen.current.clear();
         names.current.clear();
+        setTranscript([]);
         resources.current = w.resources;
         animalKinds.current = [];
         animals.current = [];
@@ -128,6 +173,17 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           wild.push({ id: a.wildIds[i]!, kind, x: a.wildPos[i * 2]!, y: a.wildPos[i * 2 + 1]! });
         }
         animals.current = wild;
+        if (f.speech.length > 0) {
+          const view = viewRef.current;
+          const person = view?.state.person ?? null;
+          const lines: TranscriptLine[] = [];
+          for (const s of f.speech) {
+            if (s.text !== null) view?.say(s.speaker, s.text);
+            lines.push(transcriptLine(++lineSeq.current, s, person));
+          }
+          lines.reverse();
+          setTranscript((prev) => lines.concat(prev).slice(0, TRANSCRIPT_MAX));
+        }
         const next = {
           alive: f.beingsAlive, drawn: f.beings, seen: seen.current.size, day: f.day,
           nodes: resources.current?.count ?? 0, animals: f.wildlife, animalsTotal: f.wildlifeTotal,
@@ -220,7 +276,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     const keys = held.current;
     const sendMove = (): void => {
       const m = moveFrom(keys);
-      viewRef.current?.setMoveInput(m.forward, m.right);
+      viewRef.current?.setMoveInput(m.forward, m.right, m.fast);
     };
     const onKey = (e: KeyboardEvent): void => {
       const view = viewRef.current;
@@ -231,7 +287,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       const target = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const key = e.key.toLowerCase();
-      if (key === 'q') view?.rotateCamera(TURN_STEP);
+      if (key === 'shift') {
+        keys.add(key);
+        sendMove();
+      } else if (key === 'q') view?.rotateCamera(TURN_STEP);
       else if (key === 'e') view?.rotateCamera(-TURN_STEP);
       else if ('wasd'.includes(key) && key.length === 1) {
         keys.add(key);
@@ -273,6 +332,14 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     const view = viewRef.current;
     const ground = st?.mode !== 'overview';
     const walk = st?.walkMPerS ?? 0;
+    const run = st?.runMPerS ?? 0;
+    const sayNow = (): void => {
+      const p = viewRef.current?.state.person;
+      if (!p || sayText.trim() === '') return;
+      client.say(sayText, p.x, p.y);
+      setSayText('');
+    };
+    const nameOf = (id: number): string => labelOf(id, names.current.get(id));
     caption = (
       <>
         <p>
@@ -301,7 +368,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             rebuilt around that subject when it comes within {st.marginM} m of an edge (rebuilt {st.windowBuilds}×
             {st.lastWindowBuildMs !== null && <>, last took {Math.round(st.lastWindowBuildMs)} ms</>}). Nothing outside it is drawn.
             {' '}{st.person
-              ? <>You: <b>({st.person.x.toFixed(1)}, {st.person.y.toFixed(1)})</b> in run coordinates · W A S D walk at {walk} m/s relative to the camera · Q / E turn · scroll zooms · you can break or place only blocks within <b>{st.reachM} m</b> of your eyes (the white outline shows one in reach)</>
+              ? <>You: <b>({st.person.x.toFixed(1)}, {st.person.y.toFixed(1)})</b> in run coordinates · W A S D walk at {walk} m/s (hold Shift: {run} m/s) relative to the camera · Q / E turn · scroll zooms · you can break or place only blocks within <b>{st.reachM} m</b> of your eyes (the white outline shows one in reach)</>
               : <>{followed === null ? 'Click a label to centre on that being' : <>Following <b>#{followed}</b> — click its label again or press Esc to go back to the first living being</>} · scroll zooms · Q / E turn · <b>Enter the world</b> to walk in it</>}
           </p>
         )}
@@ -312,6 +379,45 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             block edits are not drawn on it. {followed === null ? 'Click a label to follow that being close up' : <>Following <b>#{followed}</b> — click its label again or press Esc to see everyone</>} · scroll zooms · Q / E turn.
           </p>
         )}
+        <p>
+          <input
+            className="vsay"
+            type="text"
+            value={sayText}
+            maxLength={UTTERANCE_TEXT_MAX}
+            disabled={!st?.person}
+            placeholder={st?.person ? 'Say something, Enter sends it from where you stand' : 'Enter the world to speak'}
+            onChange={(e) => setSayText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') sayNow();
+            }}
+          />{' '}
+          <button disabled={!st?.person || sayText.trim() === ''} onClick={sayNow}>Say</button>
+          {' '}· heard by every being within the run&apos;s hearing radius of you, <b>{hearingRadius(tickRef.current)} m</b> now
+          ({CLASSIC_SCALE.perceptionDay} m by day, {CLASSIC_SCALE.perceptionNight} m by night)
+        </p>
+        <div className="vtranscript">
+          {transcript.length === 0
+            ? <p className="vnote">Nothing said yet in this run (since this tab started listening).</p>
+            : (
+              <ol>
+                {transcript.map((l) => (
+                  <li key={l.key}>
+                    <span className="t">day {Math.floor(l.tick / TICKS_PER_DAY) + 1} · tick {l.tick}</span>{' '}
+                    <b>{l.speaker === 'person' ? 'you' : nameOf(l.speaker)}</b> <i>({l.speechAct})</i>: {wordsOf(l)}{' '}
+                    — {l.hearers.length === 0
+                      ? <b>heard by no one</b>
+                      : <>heard by {l.hearers.map((h) => `${nameOf(h.id)} at ${h.distance.toFixed(1)} m`).join(', ')}
+                        {l.hearersTotal > l.hearers.length && <> and {l.hearersTotal - l.hearers.length} more</>}</>}
+                    {l.you === 'absent' && <> · you were not in the world</>}
+                    {l.you !== null && l.you !== 'absent' && (
+                      <> · your body was {l.you.distance.toFixed(1)} m away, {l.you.distance <= l.you.radius ? 'inside' : 'outside'} the {l.you.radius} m hearing radius</>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+        </div>
         <p>
           {ground
             ? <><b>Left-click</b> removes the block under the pointer, <b>right-click</b> places a stone block against the face under it</>
@@ -344,20 +450,41 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           under its lowest point; near the run&apos;s own steps (lake edges, river banks) a block can be off by more than one block. Trees,
           bushes, boulders and small coloured blocks are the run&apos;s resource nodes at its positions (a coloured block is a kind with
           no fitting model). The animals are the run&apos;s wildlife, facing the way they last moved. Speeds are the run&apos;s too: a being
-          walks {walk} m per run tick, which the lab shows as {(walk * TICKS_PER_SECOND_AT_1X).toFixed(2)} m/s at 1× and{' '}
-          {(walk * TICKS_PER_SECOND_AT_1X * 30).toFixed(1)} m/s at 30×; in this view a body&apos;s walk/run animation follows how fast
+          walks {BEING_WALK_M_PER_TICK} m per run tick, which the lab shows as {(BEING_WALK_M_PER_TICK * TICKS_PER_SECOND_AT_1X).toFixed(2)} m/s at 1× and{' '}
+          {(BEING_WALK_M_PER_TICK * TICKS_PER_SECOND_AT_1X * 30).toFixed(1)} m/s at 30×; in this view a body&apos;s walk/run animation follows how fast
           it is drawn moving, so its feet roughly match its travel (at 30× they run).
         </p>
         <p className="vnote">
           <b>What is still not true:</b> the beings&apos; minds do not know about blocks, edits or you: the run simulates on its own
           plane, and a block edit changes this picture only, never the run (a being is drawn on the top block wherever the run
-          puts it, so it can stand in water or on top of a wall you built). <b>You are not part of the run</b>: the beings cannot
-          perceive your body, and you cannot affect them. Your body walks at the run&apos;s walking pace taken as {walk} m per real
-          second, so at 30× the beings outpace you tenfold. You cannot climb more than one block in a step; water does not stop
+          puts it, so it can stand in water or on top of a wall you built). <b>Your body is not part of the run</b>: the beings cannot
+          see it, bump into it or act on it; the one way you reach them is by speaking (below). Your body walks {walk} m per real
+          second ({run} with Shift), which is not tied to the run&apos;s clock: the beings cover {BEING_WALK_M_PER_TICK} m per run tick,
+          so how fast they are next to you depends on the lab&apos;s speed. You cannot climb more than one block in a step; water does not stop
           you (you stand on the block top under it, as the beings are drawn). Resource stock is not drawn: a node looks the same
           full or picked bare. Water is drawn from the unedited ground; the run gives the river no depth, so it is a thin sheet.
           Each being&apos;s body is the Gahalla engine&apos;s default block figure generated from its id (cosmetic — the mind did not
           choose it); yours is the engine&apos;s default avatar on the taller adult figure, so it is the one body unlike all the beings.
+        </p>
+        <p className="vnote">
+          <b>Talking — what is real:</b> Say puts your words into the run as an utterance at your body&apos;s position, from a speaker
+          that is not a being (no being is created for it, and no being forms a relationship or a social rule about it). Who hears it is decided by the run&apos;s own perception,
+          the same radius by which the beings hear each other ({CLASSIC_SCALE.perceptionDay} m by day, {CLASSIC_SCALE.perceptionNight} m
+          by night); each being in earshot stores the words in its memory exactly as it stores words overheard from another being, and
+          the run records your utterance in its ledger of outside interventions. So speaking is a real input to the run. A being&apos;s
+          utterances are listed the same way, with who heard them and how far away. Words a being has heard (yours or another
+          being&apos;s) now reach its prompt when its mind is a language model, in a section saying they were said and may be wrong —
+          never as knowledge. Whether your body was inside a being&apos;s hearing radius is worked out here in the lab with the same
+          radii, because your body is outside the run; the run does not know it. The words shown above a body are the run&apos;s own
+          utterances, drawn for a few seconds while that body is in view.
+        </p>
+        <p className="vnote">
+          <b>Talking — what is not:</b> no language-model mind is running here (the built-in reflex policy), no trained model exists,
+          and no model was called. The reflex policy has no language: it ignores what it hears, so nobody will answer you. The only
+          words reflex beings say are canned: an <i>inform</i> greeting picked from five fixed phrases (&ldquo;Hello.&rdquo;,
+          &ldquo;You there — are you well?&rdquo;, …) when one seeks company, and <i>share-knowledge</i>, where the engine passes on a
+          rule the being holds with its words filled into a template (&ldquo;I know that …&rdquo;). The beings can hear you but cannot
+          see your body.
         </p>
       </>
     );

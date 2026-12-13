@@ -71,8 +71,10 @@ export interface VoxelViewState {
   readonly lastWindowBuildMs: number | null;
   /** The person's body in run coordinates, or null while observing. The run does not know about it. */
   readonly person: { readonly x: number; readonly y: number } | null;
-  /** The person's walking speed, m/s. */
+  /** The person's walking speed, m/s of real time (not tied to the run's clock). */
   readonly walkMPerS: number;
+  /** The person's speed with Shift held, m/s of real time. */
+  readonly runMPerS: number;
   /** How far from the person's eyes a block may be edited, metres. */
   readonly reachM: number;
 }
@@ -94,8 +96,10 @@ export interface VoxelViewHandle {
   enterWorld(): void;
   leaveWorld(): void;
   readonly inWorld: boolean;
-  /** Walk input, each -1..1: forward = away from the camera, right = screen right. Kept until changed. */
-  setMoveInput(forward: number, right: number): void;
+  /** Walk input, each -1..1: forward = away from the camera, right = screen right; `fast` runs (Shift). Kept until changed. */
+  setMoveInput(forward: number, right: number, fast?: boolean): void;
+  /** Show words above a speaker's body (a being's id, or the person) for a few seconds, while that body is in view. */
+  say(speaker: number | 'person', text: string): void;
   setBeings(list: readonly VoxelBeing[]): void;
   /** The run's resource nodes; replaces any earlier set. Read synchronously. */
   setResources(resources: VoxelResources): void;

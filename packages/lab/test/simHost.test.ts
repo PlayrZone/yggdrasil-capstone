@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Experiment, TICKS_PER_DAY, at, foragerAdapter, foragerEdges } from '@yggdrasil/engine';
+import { Experiment, OUTSIDE_SPEAKER_ID, TICKS_PER_DAY, at, foragerAdapter, foragerEdges } from '@yggdrasil/engine';
 import { daylightAt, ProxyMindBackend, SimHost, type HostPort } from '../src/renderer/sim/host.js';
 import {
   ACT_COUNT,
@@ -463,6 +463,41 @@ describe('SimHost — queries and selection', () => {
     host.handle({ kind: 'idea', text: 'the mountains hold metal', targetId: id });
     expect(exp.minds.get(id)!.memory.all().length).toBe(before + 1);
     expect(exp.minds.get(exp.agentIds[3]!)!.memory.all().length).toBe(before);
+  });
+
+  it('says the person’s words into the run, heard by proximity, and sends who heard them at what distance', () => {
+    const { host, port } = boot('say', 3);
+    const exp = host.experiment!;
+    const [near, mid, far] = exp.agentIds as [number, number, number];
+    const o = exp.geography.origin;
+    exp.relocate(near, o.x + 10, o.y);
+    exp.relocate(mid, o.x, o.y + 50);
+    exp.relocate(far, o.x + 400, o.y);
+
+    // Paused: the words still go out at once.
+    host.handle({ kind: 'say', text: '  Hello from outside  ', x: o.x, y: o.y });
+    expect(port.last('frame')!.speech).toEqual([{
+      id: OUTSIDE_SPEAKER_ID, x: o.x, y: o.y, to: null, tick: exp.tick, speaker: 'person', speechAct: 'inform',
+      text: 'Hello from outside', hearers: [{ id: near, distance: 10 }, { id: mid, distance: 50 }], hearersTotal: 2,
+    }]);
+    expect(exp.minds.get(near)!.memory.recent(1)[0]!.utterance?.text).toBe('Hello from outside');
+    expect(exp.minds.get(far)!.memory.recent(1)[0]?.utterance?.text).not.toBe('Hello from outside');
+    const said = port.last('stats')!.newFeed.at(-1)!;
+    expect(said).toMatchObject({ kind: 'speech', who: 'you (outside the run)', text: 'Hello from outside' });
+
+    // Out of everyone's earshot: heard by no one.
+    host.handle({ kind: 'say', text: 'Anyone?', x: o.x + 900, y: o.y + 900 });
+    expect(port.last('frame')!.speech[0]).toMatchObject({ speaker: 'person', text: 'Anyone?', hearers: [], hearersTotal: 0 });
+
+    // A being's utterance carries its speaker and hearers the same way (as its Speak emits it).
+    exp.authorEvent({
+      tick: exp.tick, type: 'UtteranceSpoken', actorId: near, targetIds: [mid], x: o.x + 10, y: o.y,
+      payload: { utterance: { speechAct: 'share-knowledge', targetId: mid } },
+    });
+    host.handle({ kind: 'run', running: false });
+    expect(port.last('frame')!.speech[0]).toMatchObject({
+      id: near, speaker: near, speechAct: 'share-knowledge', text: null, hearers: [{ id: mid }], hearersTotal: 1,
+    });
   });
 });
 

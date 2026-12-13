@@ -183,6 +183,11 @@ export class SimClient {
     this.post({ kind: 'idea', text, targetId });
   }
 
+  /** The person outside the run says `text` at (x, y), run coordinates. Unaddressed: everyone in earshot. */
+  say(text: string, x: number, y: number): void {
+    this.post({ kind: 'say', text, x, y });
+  }
+
   query<R extends QueryRequest>(request: R): Promise<QueryResults[R['name']]> {
     if (this.fault) return Promise.reject(new Error(this.fault.reason));
     const reqId = ++this.reqSeq;

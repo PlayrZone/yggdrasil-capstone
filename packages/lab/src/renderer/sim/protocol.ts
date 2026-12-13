@@ -153,12 +153,33 @@ export interface DeathMark {
   y: number;
 }
 
-/** Someone said something. `to` is where the nearest listener stood, if any. */
+/** A being that heard an utterance, and how far from where it was said it stood, run units. */
+export interface SpeechHearer {
+  id: number;
+  distance: number;
+}
+
+/** Hearers listed per utterance, nearest first; `hearersTotal` says how many there were. */
+export const SPEECH_HEARERS_CAP = 12;
+
+/**
+ * Someone said something. `to` is where the addressed listener stood, if any.
+ * Hearers are resolved by the run's own perception at the moment it was said
+ * (`Experiment.hearersOf`): the living beings in earshot, less the speaker.
+ */
 export interface SpeechEvent {
+  /** The speaker's id: a being's, or the engine's `OUTSIDE_SPEAKER_ID` for the person. */
   id: number;
   x: number;
   y: number;
   to: { x: number; y: number } | null;
+  tick: number;
+  speaker: number | 'person';
+  speechAct: string;
+  /** The words, or null when the utterance carried none. */
+  text: string | null;
+  hearers: SpeechHearer[];
+  hearersTotal: number;
 }
 
 /** Who a being is related to and who it is bonded to — asked for, never streamed. */
@@ -313,6 +334,8 @@ export type SimCommand =
   | { kind: 'frames'; on: boolean }
   | { kind: 'select'; id: number | null }
   | { kind: 'idea'; text: string; targetId: number }
+  /** The person outside the run says `text` at (x, y) in run coordinates; heard by proximity. */
+  | { kind: 'say'; text: string; x: number; y: number; targetId?: number }
   | { kind: 'query'; reqId: number; request: QueryRequest }
   /** Frame rendered — the buffers come home for reuse. */
   | { kind: 'ack'; arrays: FrameArrays }
