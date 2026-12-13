@@ -1,0 +1,20 @@
+packaged exe: Yggdrasil Lab.exe pid 231964
+version label: v0.3.11
+mind at boot: "mind: reflex"
+mind after New world: "mind: reflex"
+shot packaged-1-ground-view-true-scale.png
+overview: true
+shot packaged-2-whole-world-overview.png
+ground: true
+enter the world: true
+transcript after speaking: ["day 1 · tick 143 you (inform): “Hello. Can you hear me?” — heard by #1828 (Eskeisk) at 3.0 m"]
+shot packaged-3-in-the-world-spoke.png
+break within reach: recorded after a left-click at (503, 369); edits recorded 0 -> 1
+your blocks: Your blocks: grass 1 click one to choose what right-click places
+shot packaged-4-block-in-inventory.png
+stats: 2 / 2 alive Day 6 reflex idle 21 knowledge mind: reflex Exchanges 0 Conflicts 0 Sickness 6 Shares 0 Seeds sown 0 Sprouts 0 Builds 6 Deaths 0
+what the beings carry: What the beings carry (the run's own inventories, sent by the run when they change): #1828 (Eskeisk): carries nothing (as of day 4) #1829 (Feneira): seed 1 (as of day 3)
+transcript (first 8 lines): ["day 6 · tick 12406 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 0.5 m · you were not in the world","day 6 · tick 12364 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 0.5 m · you were not in the world","day 6 · tick 12322 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 0.5 m · you were not in the world","day 6 · tick 12280 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 0.5 m · you were not in the world","day 6 · tick 12238 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 0.5 m · you were not in the world","day 6 · tick 12023 #1829 (Feneira) (inform): “Stay near. It is safer together.” — heard by #1828 (Eskeisk) at 86.9 m · you were not in the world","day 1 · tick 143 you (inform): “Hello. Can you hear me?” — heard by #1828 (Eskeisk) at 3.0 m"]
+mind at the end: "mind: reflex"
+shot packaged-5-what-the-beings-carry.png
+closed pid 231964

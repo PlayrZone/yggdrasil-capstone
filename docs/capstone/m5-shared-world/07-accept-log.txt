@@ -1,0 +1,52 @@
+commit:   4a93cb13dd6a6d32e176eed2357939855fb03833
+dirty:    no
+started:  2026-12-13T01:28:09Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  node e2e/accept.mjs --shots=<outdir>/accept
+----------------------------------------------------------------
+accept: health, far, points, offers, roster, quadrants, scale, naming, perf, small, shelter, shots
+  lab C:\dev\yggdrasil-capstone\packages\lab
+  home <local path>
+  shots <local path>
+electron pid 188460 port 9422
+  boot health {"shaderErrors":0,"consoleErrors":0,"webglContextLost":0,"windowErrors":0,"cullRisks":0,"notes":[]}
+  drawing: 12 frames
+▸ health
+  world "genesis-01": Run | New world | SEED
+  PASS health (13.3 s)
+▸ far
+  far/default-window: 25 notches → far, figurePx 0.365 vs enter 0.577, atStop false, farReachable true
+  far/short-window: 25 notches → far, figurePx 0.365 vs enter 0.577, atStop false, farReachable true
+  far/after-live-resize: 25 notches → far, figurePx 0.339 vs enter 0.577, atStop false, farReachable true
+  PASS far (8.5 s)
+▸ points
+  PASS points (10.0 s)
+▸ offers
+  world "genesis-02": Run | New world | SEED
+  FAIL offers (160.9 s)
+▸ roster
+  PASS roster (22.2 s)
+▸ quadrants
+  PASS quadrants (1.3 s)
+▸ scale
+  PASS scale (1.1 s)
+▸ naming
+  PASS naming (1.4 s)
+▸ perf
+  world "genesis-01": Run | New world | SEED
+  perf roster=true: 58.33 fps, 6 long tasks (max 60 ms), 229 in frustum
+  perf roster=false: 57.26 fps, 2 long tasks (max 63 ms), 187 in frustum
+  FAIL perf (114.8 s)
+▸ small
+  PASS small (5.1 s)
+▸ shelter
+  PASS shelter (5.3 s)
+▸ shots
+  PASS shots (13.6 s)
+
+FAIL: 10/12 checks
+  failed: offers, perf
+  report <local path>
+  pids 188460 — alive after close: none
+----------------------------------------------------------------
+exit code: 0   finished: 2026-12-13T01:36:09Z

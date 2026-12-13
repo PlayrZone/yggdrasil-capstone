@@ -1,5 +1,14 @@
 # Yggdrasil Lab
 
+## COS650 Capstone — Milestone 5: a shared world, hearing, inventories
+
+- **Build under evaluation:** Yggdrasil Lab **v0.3.11**, tag [`milestone-5-shared-world`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-5-shared-world). Installer: [YggdrasilLab-Setup-0.3.11.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-5-shared-world/YggdrasilLab-Setup-0.3.11.exe) (unsigned; Windows SmartScreen asks to confirm).
+- **New in the engine:** hearing. What a being hears in words now reaches its mind, and a person can speak into the world and be heard by proximity. Code: [`packages/engine/src`](packages/engine/src/), tests [`packages/engine/test/hearing.test.ts`](packages/engine/test/hearing.test.ts), design note [docs/unified-lab/HEARING-2026-12-12.md](docs/unified-lab/HEARING-2026-12-12.md).
+- **New in the lab's Voxel World tab:** the block world is now the run's own world (its regions, its resource nodes as trees and rocks, its animals); a ground view at true scale; a body for the person ("Enter the world"); a Say box and a transcript of who heard what at what distance; what each being carries; and an inventory for the person, so a removed block goes somewhere.
+- **Evidence and research record:** [docs/capstone/m5-shared-world](docs/capstone/m5-shared-world/README.md).
+- **Project management:** [Trello board](https://trello.com/b/JwO9UkwO/yggdrasil-cos650-capstone-week-2-nov-2026).
+- **Not claimed:** no trained model exists and no model was called; the built-in policy has no language and does not answer; the exchange between two minds is proven with scripted test doubles only; beings cannot see the person or change blocks; no learning result.
+
 ## COS650 Capstone — Milestone 4: the laboratory world inside the lab
 
 - **Build under evaluation:** Yggdrasil Lab **v0.3.10**, tag [`milestone-4-block-world`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-4-block-world). Installer: [YggdrasilLab-Setup-0.3.10.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-4-block-world/YggdrasilLab-Setup-0.3.10.exe) (unsigned; Windows SmartScreen asks to confirm).

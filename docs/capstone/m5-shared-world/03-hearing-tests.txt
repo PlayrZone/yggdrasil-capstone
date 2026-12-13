@@ -1,0 +1,32 @@
+commit:   4a93cb13dd6a6d32e176eed2357939855fb03833
+dirty:    no
+started:  2026-12-13T01:27:16Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  pnpm --filter @yggdrasil/engine exec vitest run test/hearing.test.ts --reporter=verbose
+----------------------------------------------------------------
+
+ RUN  v2.1.9 C:/dev/yggdrasil-capstone/packages/engine
+
+ ✓ test/hearing.test.ts > heard words in the think input > lists what others said, newest first, with speaker, act and whether it was addressed
+ ✓ test/hearing.test.ts > heard words in the think input > keeps at most HEARD_LIMIT and nothing older than HEARD_MAX_AGE_TICKS
+ ✓ test/hearing.test.ts > heard words in the think input > leaves out the being's own speech, injected ideas, and speech with no words
+ ✓ test/hearing.test.ts > heard words in the think input > never turns heard free text into knowledge
+ ✓ test/hearing.test.ts > heard words in the think input > is ignored by the reflex policy
+ ✓ test/hearing.test.ts > heard words in the think input > crosses the wire and the recorder intact
+ ✓ test/hearing.test.ts > heard words in the prompt > is byte-identical to before when nothing was heard
+ ✓ test/hearing.test.ts > heard words in the prompt > adds one section with the words, the speakers and that they may be wrong
+ ✓ test/hearing.test.ts > who hears a being > reaches a listener within earshot, not one beyond it, and not the speaker itself
+ ✓ test/hearing.test.ts > the person outside the run speaks (sayAt) > is heard by the beings inside the day radius, with the right distances, and by no one else
+ ✓ test/hearing.test.ts > the person outside the run speaks (sayAt) > uses the night radius at night
+ ✓ test/hearing.test.ts > the person outside the run speaks (sayAt) > creates no phantom being, relationship, belief or story
+ ✓ test/hearing.test.ts > the person outside the run speaks (sayAt) > says nothing for blank text, cuts long text to the parser cap, and refuses a non-number place
+ ✓ test/hearing.test.ts > end to end: A speaks, B hears and answers, A hears the answer > carries words from one mind to another and back 1190ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  19:27:17
+   Duration  2.56s (transform 618ms, setup 0ms, collect 987ms, tests 1.31s, environment 0ms, prepare 103ms)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-13T01:27:20Z
