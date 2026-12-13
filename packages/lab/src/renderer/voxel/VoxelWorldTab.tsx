@@ -4,7 +4,16 @@ import { CLASSIC_SCALE, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from
 import type { SimClient } from '../sim/client.js';
 import { GOAL_NONE, KIND_UNKNOWN, goalWord, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
-import type { VoxelAnimal, VoxelBeing, VoxelBlockEdit, VoxelResources, VoxelViewHandle, VoxelViewState } from './seam.js';
+import type {
+  VoxelAnimal,
+  VoxelBeing,
+  VoxelBlockEdit,
+  VoxelHeld,
+  VoxelResources,
+  VoxelStructure,
+  VoxelViewHandle,
+  VoxelViewState,
+} from './seam.js';
 
 /** How far one Q / E press turns the camera. */
 const TURN_STEP = Math.PI / 12;
@@ -16,6 +25,8 @@ const TICKS_PER_SECOND_AT_1X = 2400 / 7200;
 const BEING_WALK_M_PER_TICK = CLASSIC_SCALE.moveSpeed;
 /** Utterances kept in the transcript, newest first. */
 const TRANSCRIPT_MAX = 30;
+/** Up to this many living beings, the tab lists what every one carries; above it, only the followed being's. */
+const CARRIED_ALL_MAX = 8;
 
 /** The run's hearing radius at a tick (its perception radius, classic scale), metres. */
 function hearingRadius(tick: number): number {
@@ -111,6 +122,13 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   /** The current world's animal-kind table (frames append to it) and this frame's animals. */
   const animalKinds = useRef<string[]>([]);
   const animals = useRef<VoxelAnimal[]>([]);
+  /** What each being carries (the run's own inventory, from frames) and the day that was last sent. */
+  const carried = useRef(new Map<number, { items: Record<string, number>; day: number }>());
+  const [, setCarriedVersion] = useState(0); // bumped so the list re-renders when an inventory changes
+  /** The run's structures so far in this world, and the latest daylight, kept for a view built later. */
+  const structures = useRef<VoxelStructure[]>([]);
+  const daylight = useRef(1);
+  const [myBlocks, setMyBlocks] = useState<{ items: readonly VoxelHeld[]; selected: number | null }>({ items: [], selected: null });
   const [info, setInfo] = useState<VoxelViewHandle['info'] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: 0, animals: 0, animalsTotal: 0 });
@@ -135,6 +153,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         resources.current = w.resources;
         animalKinds.current = [];
         animals.current = [];
+        carried.current.clear();
+        setCarriedVersion((v) => v + 1);
+        structures.current = [];
+        viewRef.current?.setStructures([]);
         viewRef.current?.setResources(w.resources);
         setCounts({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: w.resources.count, animals: 0, animalsTotal: 0 });
       }),
@@ -148,6 +170,14 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         tickRef.current = f.tick;
         viewRef.current?.setTick(f.tick);
         for (const n of f.names) names.current.set(n.id, n.name);
+        for (const u of f.inventories) carried.current.set(u.id, { items: u.items, day: f.day });
+        if (f.inventories.length > 0) setCarriedVersion((v) => v + 1);
+        if (f.structures.length > 0) {
+          structures.current = structures.current.concat(f.structures.map((s) => ({ id: s.id, kind: s.kind, x: s.x, y: s.y })));
+          viewRef.current?.setStructures(structures.current);
+        }
+        daylight.current = f.daylight;
+        viewRef.current?.setDaylight(f.daylight);
         for (const s of seen.current.values()) s.alive = false;
         const a = f.arrays;
         for (let i = 0; i < f.beings; i++) {
@@ -206,6 +236,8 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       try {
         const view = create(canvas, labels);
         view.setTick(tickRef.current);
+        view.setDaylight(daylight.current);
+        view.setStructures(structures.current);
         if (resources.current) view.setResources(resources.current);
         viewRef.current = view;
         setInfo(view.info);
@@ -265,6 +297,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     const update = (): void => {
       const log = view.editLog();
       setEdits({ count: log.length, recent: log.slice(-RECENT_EDITS).reverse() });
+      setMyBlocks({ items: view.inventory(), selected: view.selectedMaterial });
     };
     update();
     return view.onEditsChanged(update);
@@ -340,6 +373,19 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       setSayText('');
     };
     const nameOf = (id: number): string => labelOf(id, names.current.get(id));
+    const living = [...seen.current.values()].filter((s) => s.alive).map((s) => s.id).sort((a, b) => a - b);
+    const carriedIds = living.length <= CARRIED_ALL_MAX ? living : followed !== null && living.includes(followed) ? [followed] : [];
+    const carriedLine = (id: number): React.ReactNode => {
+      const c = carried.current.get(id);
+      const items = c ? Object.entries(c.items) : [];
+      return (
+        <li key={id}>
+          <b>{nameOf(id)}</b>:{' '}
+          {!c ? 'not reported yet' : items.length === 0 ? 'carries nothing' : items.map(([kind, n]) => `${kind} ${n}`).join(', ')}
+          {c && <span className="t"> (as of day {c.day})</span>}
+        </li>
+      );
+    };
     caption = (
       <>
         <p>
@@ -359,7 +405,16 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             </>
           )}
           {' '}· terrain <code>{info.terrainId}</code>
+          {st && <> · structures in view: <b>{st.structures.inView}</b> of {st.structures.total} · light {st.daylight.toFixed(2)} (1 day, 0 night)</>}
         </p>
+        <div className="vcarried">
+          <b>What the beings carry</b> (the run&apos;s own inventories, sent by the run when they change):{' '}
+          {carriedIds.length > 0
+            ? <ul>{carriedIds.map(carriedLine)}</ul>
+            : living.length === 0
+              ? 'no one alive.'
+              : <>more than {CARRIED_ALL_MAX} beings are alive — click a label to follow one and see what it carries.</>}
+        </div>
         {st && ground && (
           <p>
             <b>Ground view</b>, 1 run unit = 1 m: the run&apos;s plane from ({st.window.x0}, {st.window.y0}) to (
@@ -420,7 +475,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         </div>
         <p>
           {ground
-            ? <><b>Left-click</b> removes the block under the pointer, <b>right-click</b> places a stone block against the face under it</>
+            ? <><b>Left-click</b> removes the block under the pointer (one of its material goes into your inventory below the picture), <b>right-click</b> places one of the material selected there against the face under it</>
             : <>Block edits happen in the ground view</>}
           {' '}· blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size) · edits recorded: <b>{edits.count}</b>
           {edits.recent.length > 0 && (
@@ -428,7 +483,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
               {' '}· latest:{' '}
               {edits.recent.map((e, i) => (
                 <span key={edits.count - i}>
-                  {i > 0 && '; '}tick {e.tick} {e.by} {e.action} ({e.block.x}, {e.block.y}, {e.block.z})
+                  {i > 0 && '; '}tick {e.tick} {e.by} {e.action} {view?.materialName(e.material)} ({e.block.x}, {e.block.y}, {e.block.z})
                 </span>
               ))}
             </>
@@ -439,8 +494,27 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           The edit record lives in memory only: it is not saved to disk, and closing the lab or pressing Reset world (which
           rebuilds the terrain unedited) loses it. Block coordinates are in run space (block size {info.blockM} m from the plane&apos;s
           corner), so an edit stays where it was made when the ground window moves away and comes back. A tick is the lab
-          run&apos;s tick when the edit was made; the record is not cleared when a new run starts. There is no inventory: removed
-          blocks vanish and placed blocks come from nowhere. Only you can edit — the beings cannot dig or build.
+          run&apos;s tick when the edit was made; the record (and so your inventory) is not cleared when a new run starts. Only you can
+          edit the blocks — the beings cannot.
+        </p>
+        <p className="vnote">
+          <b>Inventories — what is real:</b> what each being carries is the run&apos;s own inventory for that being (its body&apos;s
+          items and counts), sent by the worker whenever it changes and shown as of the day it last changed; nothing in it is
+          made up here. Your inventory follows the edit record exactly: every record entry carries its block&apos;s material, and you
+          hold one unit per block removed less one per block placed, by material, so replaying the record rebuilds it and Reset world
+          empties it. You start with nothing; placing a material you have none of does nothing and records nothing. This holds with
+          or without your body in the world (edits made from the camera count the same).
+          The beings&apos; inventories are read once per frame the worker sends: at high speed (many run ticks per frame) something
+          gathered and used up between two frames, such as wood gathered and built with at once, never shows here, though the feed lists it.
+        </p>
+        <p className="vnote">
+          <b>Inventories — what is not:</b> the two inventories hold different things: the beings carry the run&apos;s items (berries,
+          wood, stone, …), you carry Gahalla block materials (grass, dirt, sand, …), and nothing converts one into the other. You cannot
+          gather from the run&apos;s trees, bushes or rocks, and you cannot give anything to a being or take anything from one. A block edit
+          still changes only this picture, never the run. When a being digs in the run (its Dig action), no block is removed here.
+          The light follows the run&apos;s day and night ({st ? `${st.daylight.toFixed(2)} now` : ''}); the sun does not move. A structure
+          the beings built is drawn as a small block shelter, wall or box at the point the run gives it — the run gives a structure
+          only a kind and a point, so its shape and size here are this view&apos;s, not the run&apos;s, and it is not part of the terrain.
         </p>
         <p className="vnote">
           <b>What is the run&apos;s own, at ground scale:</b> distances, positions and heights are the run&apos;s, 1 m per run metre:
@@ -496,6 +570,30 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         <canvas ref={canvasRef} className="world3d" />
         <div ref={labelsRef} className="voxel-labels" />
       </div>
+      {info && (
+        <div className="vinventory">
+          <span>Your blocks:</span>
+          {myBlocks.items.length === 0 && myBlocks.selected === null && <span className="vnote">none yet — left-click a block in the ground view to take it</span>}
+          {myBlocks.items.map((h) => (
+            <button
+              key={h.material}
+              aria-pressed={myBlocks.selected === h.material}
+              onClick={() => {
+                viewRef.current?.selectMaterial(h.material);
+                setMyBlocks({ items: myBlocks.items, selected: h.material });
+              }}
+            >
+              {h.name} {h.count}
+            </button>
+          ))}
+          {myBlocks.selected !== null && !myBlocks.items.some((h) => h.material === myBlocks.selected) && (
+            <button aria-pressed disabled>{viewRef.current?.materialName(myBlocks.selected)} 0</button>
+          )}
+          <span className="vnote">
+            {myBlocks.selected === null ? 'click one to choose what right-click places' : <>right-click places <b>{viewRef.current?.materialName(myBlocks.selected)}</b></>}
+          </span>
+        </div>
+      )}
       <div className="voxelcaption">{caption}</div>
     </div>
   );

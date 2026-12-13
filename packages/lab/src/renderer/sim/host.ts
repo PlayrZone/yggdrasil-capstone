@@ -35,6 +35,7 @@ import {
   type DeathMark,
   type FeedItem,
   type FrameArrays,
+  type InventoryUpdate,
   type NameUpdate,
   type QueryRequest,
   type SimCommand,
@@ -321,6 +322,9 @@ export class SimHost {
   /** Names already on the wire, so a name travels once rather than every frame. */
   private sentNames = new Map<number, string>();
   private nameQueue: NameUpdate[] = [];
+  /** Each being's inventory as last put on the wire (JSON of its non-zero items), so an unchanged one is not re-sent. */
+  private sentInventories = new Map<number, string>();
+  private inventoryQueue: InventoryUpdate[] = [];
   private deathQueue: DeathMark[] = [];
   private speechQueue: SpeechEvent[] = [];
   private lastEventCount = 0;
@@ -547,6 +551,8 @@ export class SimHost {
     this.structureQueue = [];
     this.sentNames.clear();
     this.nameQueue = [];
+    this.sentInventories.clear();
+    this.inventoryQueue = [];
     this.deathQueue = [];
     this.speechQueue = [];
     this.wildCount = 0;
@@ -628,11 +634,24 @@ export class SimHost {
         this.sentNames.set(a.id, body.name);
         if (this.nameQueue.length < CHANGE_QUEUE_CAP) this.nameQueue.push({ id: a.id, name: body.name });
       }
+      if (body) {
+        const items: Record<string, number> = {};
+        for (const [kind, count] of Object.entries(body.inventory).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
+          if (count) items[kind] = count;
+        }
+        const key = JSON.stringify(items);
+        // Marked as sent only once queued, so a change dropped at the cap goes out with a later frame.
+        if (this.sentInventories.get(a.id) !== key && this.inventoryQueue.length < CHANGE_QUEUE_CAP) {
+          this.sentInventories.set(a.id, key);
+          this.inventoryQueue.push({ id: a.id, items });
+        }
+      }
     }
     for (const [id, t] of this.tracks) {
       if (t.stamp !== stamp) {
         this.tracks.delete(id);
         this.sentNames.delete(id);
+        this.sentInventories.delete(id);
       }
     }
 
@@ -720,6 +739,8 @@ export class SimHost {
     this.structureQueue = [];
     const names = this.nameQueue;
     this.nameQueue = [];
+    const inventories = this.inventoryQueue;
+    this.inventoryQueue = [];
     const deaths = this.deathQueue;
     this.deathQueue = [];
     const speech = this.speechQueue;
@@ -736,6 +757,7 @@ export class SimHost {
         animalKinds: this.animalKinds.drain(),
         structures,
         names,
+        inventories,
         deaths,
         speech,
         daylight: daylightAt(exp.tick),

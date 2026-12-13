@@ -242,6 +242,43 @@ describe('SimHost — frames', () => {
     expect((port.all('frame').at(-1) as FrameMessage).names).toEqual([]);
   });
 
+  it('sends each being’s inventory on the first frame, then only when it changes', () => {
+    const { host, port, clock } = boot('inventories', 6);
+    const exp = host.experiment!;
+    /** The body's own inventory, as the wire writes it: non-zero kinds only. */
+    const carried = (id: number): Record<string, number> =>
+      Object.fromEntries(Object.entries(exp.agentBody(id)!.inventory).filter(([, n]) => n));
+    const first = port.last('frame') as FrameMessage;
+    expect(first.inventories.map((u) => u.id).sort((a, b) => a - b)).toEqual([...first.arrays.ids.subarray(0, first.beings)].sort((a, b) => a - b));
+    for (const u of first.inventories) expect(u.items).toEqual(carried(u.id));
+
+    const lastSent = new Map(first.inventories.map((u) => [u.id, JSON.stringify(u.items)]));
+    host.handle({ kind: 'speed', mult: 2400 });
+    host.handle({ kind: 'run', running: true });
+    let framesSeen = port.all('frame').length;
+    let changes = 0;
+    let quietFrames = 0;
+    for (let i = 0; i < 600 && changes < 3; i++) {
+      clock.advance(32);
+      host.pump();
+      const frames = port.all('frame');
+      if (frames.length === framesSeen) continue;
+      framesSeen = frames.length;
+      const f = frames.at(-1) as FrameMessage;
+      for (const u of f.inventories) {
+        expect(JSON.stringify(u.items)).not.toBe(lastSent.get(u.id)); // never re-sent unchanged
+        expect(u.items).toEqual(carried(u.id)); // what the run's body holds right now
+        lastSent.set(u.id, JSON.stringify(u.items));
+        if (Object.keys(u.items).length > 0) changes++;
+      }
+      if (f.inventories.length < f.beings) quietFrames++;
+      // Every being whose inventory did not change since it was last sent stayed off this frame.
+      for (const id of f.arrays.ids.subarray(0, f.beings)) expect(JSON.stringify(carried(id))).toBe(lastSent.get(id));
+    }
+    expect(changes).toBeGreaterThan(0);
+    expect(quietFrames).toBeGreaterThan(0);
+  });
+
   /**
    * The view must never show light the sim denies. `isNight()` turns true two
    * thirds through the day, so full daylight has to end exactly there, and the

@@ -146,6 +146,16 @@ export interface NameUpdate {
   name: string;
 }
 
+/**
+ * What a being carries: the engine's own `GahallianBody.inventory`, item kind →
+ * count, kinds at zero left out (an empty object carries nothing). Sent once
+ * when the being is first seen and again whenever it changes.
+ */
+export interface InventoryUpdate {
+  id: number;
+  items: Record<string, number>;
+}
+
 /** A being died here. The view leaves a mark that fades. */
 export interface DeathMark {
   id: number;
@@ -381,6 +391,8 @@ export interface FrameMessage {
   structures: StructureUpdate[];
   /** Names first seen or changed since the last frame. */
   names: NameUpdate[];
+  /** Inventories first seen or changed since the last frame. */
+  inventories: InventoryUpdate[];
   /** Beings that died since the last frame. */
   deaths: DeathMark[];
   /** Utterances since the last frame. */
