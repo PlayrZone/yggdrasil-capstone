@@ -24,6 +24,23 @@ export interface VoxelBeing {
   readonly moving: boolean;
 }
 
+/** The run's resource nodes, as the worker sent them in `WorldMessage.resources` (run-plane coordinates). */
+export interface VoxelResources {
+  readonly kinds: readonly string[];
+  readonly count: number;
+  readonly pos: Float32Array;
+  readonly kind: Uint8Array;
+}
+
+/** One animal from a run frame, in run-plane coordinates. */
+export interface VoxelAnimal {
+  readonly id: number;
+  /** The run's kind name (deer, hare, boar, fish, wolf, bear, crocodile), or 'unknown'. */
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 /** One entry of the Gahalla world's edit record (in memory only). */
 export interface VoxelBlockEdit {
   /** The lab run's tick when the edit was made. */
@@ -45,6 +62,10 @@ export interface VoxelViewHandle {
     readonly blockM: number;
   };
   setBeings(list: readonly VoxelBeing[]): void;
+  /** The run's resource nodes; replaces any earlier set. Read synchronously. */
+  setResources(resources: VoxelResources): void;
+  /** The run's animals this frame. */
+  setAnimals(list: readonly VoxelAnimal[]): void;
   /** The run tick that edits made from now on are recorded at. */
   setTick(tick: number): void;
   /** The being the camera follows close up, or null while it frames everyone. Clicking a label toggles it. */
@@ -56,7 +77,7 @@ export interface VoxelViewHandle {
   editLog(): readonly VoxelBlockEdit[];
   /** Called after every edit and every reset; returns an unsubscribe. */
   onEditsChanged(listener: () => void): () => void;
-  /** Clears the record and rebuilds the terrain from its seed. */
+  /** Clears the record and rebuilds the terrain, unedited. */
   resetWorld(): void;
   /** Draws one frame; sizes itself to the canvas's CSS box. */
   render(): void;

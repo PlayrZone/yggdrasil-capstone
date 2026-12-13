@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createLabVoxelView } from '@gahalla/lab-voxel-view';
 import { WORLD } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
-import { GOAL_NONE, goalWord } from '../sim/protocol.js';
+import { GOAL_NONE, KIND_UNKNOWN, goalWord } from '../sim/protocol.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
-import type { VoxelBeing, VoxelBlockEdit, VoxelViewHandle } from './seam.js';
+import type { VoxelAnimal, VoxelBeing, VoxelBlockEdit, VoxelResources, VoxelViewHandle } from './seam.js';
 
 /** How far one Q / E press turns the camera. */
 const TURN_STEP = Math.PI / 12;
@@ -46,9 +46,14 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const names = useRef(new Map<number, string>());
   const runningRef = useRef(running);
   const tickRef = useRef(0);
+  /** The current world's resource nodes, kept for a view built after the world message. */
+  const resources = useRef<VoxelResources | null>(null);
+  /** The current world's animal-kind table (frames append to it) and this frame's animals. */
+  const animalKinds = useRef<string[]>([]);
+  const animals = useRef<VoxelAnimal[]>([]);
   const [info, setInfo] = useState<VoxelViewHandle['info'] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0 });
+  const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: 0, animals: 0, animalsTotal: 0 });
   const [followed, setFollowed] = useState<number | null>(null);
   const [edits, setEdits] = useState<{ count: number; recent: readonly VoxelBlockEdit[] }>({ count: 0, recent: [] });
 
@@ -56,10 +61,14 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
 
   useEffect(
     () =>
-      client.onWorld(() => {
+      client.onWorld((w) => {
         seen.current.clear();
         names.current.clear();
-        setCounts({ alive: 0, drawn: 0, seen: 0, day: 0 });
+        resources.current = w.resources;
+        animalKinds.current = [];
+        animals.current = [];
+        viewRef.current?.setResources(w.resources);
+        setCounts({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: w.resources.count, animals: 0, animalsTotal: 0 });
       }),
     [client],
   );
@@ -88,9 +97,20 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             s.moving = moving;
           } else seen.current.set(id, { id, x, y, alive: true, status, moving });
         }
-        const next = { alive: f.beingsAlive, drawn: f.beings, seen: seen.current.size, day: f.day };
+        if (f.animalKinds.length) animalKinds.current = animalKinds.current.concat(f.animalKinds);
+        const wild: VoxelAnimal[] = [];
+        for (let i = 0; i < f.wildlife; i++) {
+          const code = a.wildKind[i]!;
+          const kind = code === KIND_UNKNOWN ? 'unknown' : animalKinds.current[code] ?? 'unknown';
+          wild.push({ id: a.wildIds[i]!, kind, x: a.wildPos[i * 2]!, y: a.wildPos[i * 2 + 1]! });
+        }
+        animals.current = wild;
+        const next = {
+          alive: f.beingsAlive, drawn: f.beings, seen: seen.current.size, day: f.day,
+          nodes: resources.current?.count ?? 0, animals: f.wildlife, animalsTotal: f.wildlifeTotal,
+        };
         setCounts((prev) =>
-          prev.alive === next.alive && prev.drawn === next.drawn && prev.seen === next.seen && prev.day === next.day ? prev : next);
+          (Object.keys(next) as Array<keyof typeof next>).every((k) => prev[k] === next[k]) ? prev : next);
       }),
     [client],
   );
@@ -107,6 +127,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       try {
         const view = create(canvas, labels);
         view.setTick(tickRef.current);
+        if (resources.current) view.setResources(resources.current);
         viewRef.current = view;
         setInfo(view.info);
       } catch (e) {
@@ -143,6 +164,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         list.push({ id: s.id, label: labelOf(s.id, names.current.get(s.id)), x: s.x, y: s.y, alive: s.alive, status: s.status, moving: s.moving });
       }
       view.setBeings(list);
+      view.setAnimals(animals.current);
       view.render();
       setFollowed(view.followId);
     };
@@ -195,7 +217,9 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         <p>
           <b>{counts.alive}</b> alive of {counts.seen} seen
           {counts.alive > counts.drawn && <span className="vwarn"> · only {counts.drawn} of them in this frame — the rest were dropped</span>}
-          {' '}· day {counts.day} · terrain <code>{info.terrainId}</code> ·
+          {' '}· day {counts.day} · {counts.nodes} resource nodes · {counts.animals} animals
+          {counts.animalsTotal > counts.animals && <span className="vwarn"> (of {counts.animalsTotal} — the rest were dropped)</span>}
+          {' '}· terrain <code>{info.terrainId}</code> ·
           labels are #id then the being&apos;s own name, or (lab designation) if it has not named itself ·{' '}
           {followed === null
             ? 'click a label to follow that being close up'
@@ -220,17 +244,28 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         </p>
         <p className="vnote">
           The edit record lives in memory only: it is not saved to disk, and closing the lab or pressing Reset world (which
-          rebuilds the terrain from its seed) loses it. A tick is the lab run&apos;s tick when the edit was made; the record is not
+          rebuilds the terrain unedited) loses it. A tick is the lab run&apos;s tick when the edit was made; the record is not
           cleared when a new run starts. There is no inventory yet: removed blocks vanish and placed blocks come from nowhere.
           Only you can edit — the beings cannot dig or build yet. A being is drawn standing on the top face of the highest block
           at its position, so it drops one block when the block under it is removed and stands on top of a block placed there,
           but the ground still does not affect what a being decides: its mind does not know about blocks or edits.
         </p>
         <p className="vnote">
-          The ground does not yet affect what a being does: the run still simulates on its own flat {WORLD}-unit plane,
-          and this terrain only supplies the height each being is drawn at — beings can stand in water or on cliffs their
-          own world does not know about. The run&apos;s plane is squeezed onto this {info.sizeM.x.toFixed(0)} m terrain at{' '}
-          <b>{info.metresPerUnit.toFixed(3)} m/unit</b>, so distances here are not the run&apos;s.
+          <b>What is the run&apos;s own:</b> the terrain is built from the run&apos;s geography (its regions and heights): the sea,
+          the lakes and the river are water where the run says water; coast is sand, wetland clay, mountains stone, forest,
+          plains and hills grass. Heights are drawn true (1 m per run metre); there is no snow because the run has none. Trees,
+          bushes, boulders and the small coloured blocks are the run&apos;s resource nodes at the run&apos;s positions (a coloured
+          block is a kind with no fitting model: reeds, mushrooms, clay, salt, ores, water points). The animals are the
+          run&apos;s wildlife, one body per animal, facing the way it last moved.
+        </p>
+        <p className="vnote">
+          <b>What is still not true:</b> the run&apos;s {WORLD}-unit plane is squeezed onto this {info.sizeM.x.toFixed(0)} m
+          terrain at <b>{info.metresPerUnit.toFixed(3)} m/unit</b>, so spacing is compressed about tenfold while bodies, trees
+          and animals are drawn near life size — forests look crowded and distances here are not the run&apos;s. Resource
+          stock is not drawn: a node looks the same full or picked bare. The ground does not affect what a being does: the
+          run simulates on its own plane, the beings&apos; minds do not know about blocks, and a block edit changes this picture
+          only, never the run. Water is drawn from the unedited ground; the run gives the river no depth, so it is a thin sheet
+          over its bed.
           Each body is the Gahalla engine&apos;s default block figure, generated from the being&apos;s id: it is cosmetic —
           the mind did not choose it and does not know about it. Bodies are drawn at the engine&apos;s real size, not scaled
           to fit the squeezed plane. Walk vs idle follows the run&apos;s own activity (walking or fleeing → walk), not how far the
