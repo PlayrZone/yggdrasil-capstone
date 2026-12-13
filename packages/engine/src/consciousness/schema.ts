@@ -216,6 +216,8 @@ function planArg(world: WorldAdapter, param: ParamSchema): PlanArg {
 const PLAN_LIMIT = 8;
 const UTTERANCE_LIMIT = 4;
 const GOAL_LIMIT = 6;
+/** The most characters of an utterance's `text` the engine keeps (after trimming). */
+export const UTTERANCE_TEXT_MAX = 240;
 
 /** Why an output was refused. Stable strings — corpora are scored on them. */
 export type MindOutputRejection =
@@ -536,7 +538,7 @@ function parseUtterances(value: unknown): Utterance[] {
     const u: Utterance = { speechAct: speechAct as SpeechAct };
     const targetId = readNumber(o, 'targetId');
     if (targetId !== undefined) u.targetId = targetId;
-    const text = readText(o['text'], 240);
+    const text = readText(o['text'], UTTERANCE_TEXT_MAX);
     if (text !== undefined) u.text = text;
     // Content is REFERENCED, never authored: the model may say WHICH belief or
     // story it is passing on, and the speaker's own stores then supply the
@@ -570,6 +572,11 @@ const BLANK = /^[\s\u200B-\u200D\u2060\uFEFF]*$/;
 function readText(v: unknown, max: number): string | undefined {
   if (typeof v !== 'string' || BLANK.test(v)) return undefined;
   return v.trim().slice(0, max);
+}
+
+/** Words for an utterance, cleaned exactly as a model's are: trimmed, capped, undefined when blank. */
+export function utteranceText(v: unknown): string | undefined {
+  return readText(v, UTTERANCE_TEXT_MAX);
 }
 
 /**

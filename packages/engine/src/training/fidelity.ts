@@ -359,6 +359,7 @@ function echoScore(output: MindOutput, input: ThinkInput, user: string): number 
       input.mostTold ?? '',
       ...input.knowledge.map((k) => k.statement),
       ...input.recalledMemories.map((m) => m.summaryText),
+      ...(input.heard ?? []).map((h) => h.text),
     ].join(' '),
   );
   const novel = [...shingleSet(said)].filter((sh) => !own.has(sh));

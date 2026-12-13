@@ -1014,6 +1014,7 @@ export function suppliedVocabulary(input: ThinkInput): Set<string> {
     ...Object.keys(input.snapshot.inventory ?? {}),
     ...input.knowledge.map((k) => k.statement),
     ...input.recalledMemories.map((m) => m.summaryText),
+    ...(input.heard ?? []).map((h) => h.text),
     ...input.goals.map((g) => g.description),
     ...(input.stories ?? []).map((s) => s.text),
     input.mostTold ?? '',

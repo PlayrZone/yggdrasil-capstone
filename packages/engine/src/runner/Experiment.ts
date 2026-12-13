@@ -17,7 +17,8 @@ import type { MythReport } from '../analysis/myth.js';
 import type { SacredPlacesReport } from '../analysis/sacredPlaces.js';
 import type { ExperimentOptions } from './options.js';
 import { SimRuntime } from './Runtime.js';
-import { Interventions } from './Interventions.js';
+import { Interventions, hearersOf } from './Interventions.js';
+import type { Hearer } from './Interventions.js';
 import { scenarioFor } from './Scenario.js';
 import type { BirthRecord, SettledView } from './RuntimeView.js';
 import type { WorldGeography } from '../world/geography.js';
@@ -286,6 +287,16 @@ export class Experiment {
 
   giveIdea(text: string, target: number | 'all'): number {
     return this.interventions.giveIdea(text, target);
+  }
+
+  /** The person outside the run says `text` at (x, y); see `Interventions.sayAt`. */
+  sayAt(text: string, x: number, y: number, targetId?: number): Hearer[] | null {
+    return this.interventions.sayAt(text, x, y, targetId);
+  }
+
+  /** Who is in earshot of an utterance event right now (read only); see `hearersOf`. */
+  hearersOf(event: SimEvent): Hearer[] {
+    return hearersOf(this.rt, event);
   }
 
   // ─── The instrument (reads a RuntimeView; never read back into the sim) ────

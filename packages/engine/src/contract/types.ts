@@ -122,6 +122,30 @@ export interface Utterance {
   narrativeRef?: string;
 }
 
+/**
+ * The `actorId` of words spoken into the world by the person outside the run
+ * (`Interventions.sayAt`). Negative so it can never be an entity id (those
+ * start at 1) and distinct from 0, which is "the world itself" (weather events,
+ * and `injectIdea`'s `toldBy`). A bystander's memory drops ids below 1 from
+ * `subjects`, so this speaker reaches no relationship, social rule or story.
+ */
+export const OUTSIDE_SPEAKER_ID = -1;
+
+/**
+ * Something this being heard someone else say, in words. Built from its own
+ * memories (`AgentMind.buildThinkInput`). Context for a mind, never knowledge.
+ */
+export interface HeardUtterance {
+  tick: number;
+  speakerId: number;
+  /** True when the speaker is the person outside the run (`OUTSIDE_SPEAKER_ID`). */
+  fromOutside: boolean;
+  text: string;
+  speechAct: SpeechAct;
+  /** True when the speaker addressed this being; false when it was overheard or said to everyone. */
+  addressedToYou: boolean;
+}
+
 // ─── Events ──────────────────────────────────────────────────────────────────
 
 export interface SimEvent {
@@ -413,6 +437,8 @@ export interface ThinkInput {
    * whether CULTURE (a seeded myth) steers curiosity toward making, with no
    * engine-side crafting incentive present. Default (undefined) offers it. */
   offerMaking?: boolean;
+  /** Words this being recently heard others say, newest first. Absent when there are none. */
+  heard?: HeardUtterance[];
 }
 
 /**

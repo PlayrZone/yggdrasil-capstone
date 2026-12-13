@@ -1,7 +1,9 @@
 import { CRAFT_RECIPES } from '../body/index.js';
 import { emptyContext, heardEvent } from '../contract/adapter.js';
 import type { WorldGate } from '../contract/gate.js';
-import type { SimEvent } from '../contract/types.js';
+import { OUTSIDE_SPEAKER_ID } from '../contract/types.js';
+import type { SimEvent, Utterance } from '../contract/types.js';
+import { utteranceText } from '../consciousness/schema.js';
 import { at } from '../worlds/forager/space.js';
 import type { Needs, ObjectKind } from '../worlds/forager/types.js';
 import type { SimRuntime } from './Runtime.js';
@@ -43,6 +45,29 @@ function clampAuthoredDeltas(payload: Record<string, unknown>, gate: WorldGate):
       }
     }
   }
+}
+
+/** A being that heard an utterance, and how far from where it was said it stood (run units). */
+export interface Hearer {
+  id: number;
+  distance: number;
+}
+
+/**
+ * Who hears an utterance: the living beings the run's own perception puts in
+ * range of where it was said (`PerceptionSystem.witnessesOf` — the same call
+ * the event pipeline uses, so day and night radii apply), less the speaker,
+ * and only those with a mind to remember it. Read only.
+ */
+export function hearersOf(rt: SimRuntime, event: SimEvent): Hearer[] {
+  const out: Hearer[] = [];
+  for (const id of rt.perception.witnessesOf(rt.world, event)) {
+    if (id === event.actorId || !rt.minds.has(id)) continue;
+    const t = rt.agentEntity(id)?.components['Transform2D'] as { x: number; y: number } | undefined;
+    if (!t) continue;
+    out.push({ id, distance: Math.hypot(t.x - event.x, t.y - event.y) });
+  }
+  return out;
 }
 
 /**
@@ -143,6 +168,33 @@ export class Interventions {
     rt.scaffold.authoredEvent(event, witnesses);
     rt.bus.emit(event);
     return witnesses.length;
+  }
+
+  /**
+   * The person outside the run speaks at a place in it. The words go out as
+   * this world's speech event (`heardEvent`) from `OUTSIDE_SPEAKER_ID`, through
+   * `authorEvent`, so the scaffold ledger records it and the event pipeline
+   * turns it into a memory for exactly the beings within earshot — the same
+   * perception radius, day or night, that decides who hears a being.
+   *
+   * `targetId` addresses one being; it rides only in the utterance, never in
+   * the event's `targetIds`, so every hearer (the addressee included) is a
+   * bystander and the outside speaker never becomes anyone's relationship
+   * partner. The text is cleaned as a model's words are. Returns who heard it
+   * and how far away each stood, or null when nothing was said (blank text, a
+   * position that is not a number, or a world with no speech event).
+   */
+  sayAt(text: string, x: number, y: number, targetId?: number): Hearer[] | null {
+    const rt = this.rt;
+    const clean = utteranceText(text);
+    const type = heardEvent(rt.adapter);
+    if (clean === undefined || type === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const utterance: Utterance = { speechAct: 'inform', text: clean };
+    if (targetId !== undefined && Number.isFinite(targetId)) utterance.targetId = targetId;
+    const event: SimEvent = { tick: rt.tick, type, actorId: OUTSIDE_SPEAKER_ID, targetIds: [], x, y, payload: { utterance } };
+    const hearers = hearersOf(rt, event);
+    this.authorEvent(event);
+    return hearers;
   }
 
   /**

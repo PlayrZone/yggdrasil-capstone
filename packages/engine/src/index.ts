@@ -91,6 +91,7 @@ export type { ScaleReport, ScaleRow, ScenarioId } from './worlds/forager/scale.j
 // ── Experiment runner (headless sim host) ────────────────────────────────────
 export { Experiment, FORAGER_CONTINENT, TRUE_SCALE_CONTINENT } from './runner/Experiment.js';
 export type { ExperimentOptions, RecordingOptions, AgentInfo } from './runner/Experiment.js';
+export type { Hearer } from './runner/Interventions.js';
 export { scenarioFor, ForagerScenario, CONTINENT_ACTIVITY_RADIUS } from './runner/Scenario.js';
 export type { Scenario, ScenarioWorld, ActivitySettings, Demography } from './runner/Scenario.js';
 export { ContinentScenario } from './worlds/forager/continentScenario.js';
@@ -160,7 +161,9 @@ export type {
   RelationshipRecord,
   ThinkInput,
   MindOutput,
+  HeardUtterance,
 } from './contract/types.js';
+export { OUTSIDE_SPEAKER_ID } from './contract/types.js';
 
 // ── The WorldAdapter seam (W1-B) — one brain, any world ──────────────────────
 export type {
@@ -299,7 +302,7 @@ export { MockMindBackend } from './consciousness/MockMindBackend.js';
 export type { MockMindBackendOptions } from './consciousness/MockMindBackend.js';
 export { buildThinkPrompt, retryPrompt, knowledgeText } from './consciousness/prompt.js';
 export type { ThinkPrompt } from './consciousness/prompt.js';
-export { parseMindOutput, parseMindOutputDetailed, MindOutputError } from './consciousness/schema.js';
+export { parseMindOutput, parseMindOutputDetailed, MindOutputError, UTTERANCE_TEXT_MAX } from './consciousness/schema.js';
 export type { MindOutputRejection, JsonSalvage, ParsedMindOutput } from './consciousness/schema.js';
 
 export { CognitionScheduler } from './scheduler/CognitionScheduler.js';
@@ -573,7 +576,7 @@ export type {
   SentPrompt,
 } from './eval/index.js';
 
-export { AgentMind } from './agent/AgentMind.js';
+export { AgentMind, HEARD_LIMIT, HEARD_MAX_AGE_TICKS } from './agent/AgentMind.js';
 export type { AgentMindOptions } from './agent/AgentMind.js';
 
 export { classifyRuleTruth } from './analysis/groundTruth.js';

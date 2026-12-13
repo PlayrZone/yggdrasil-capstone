@@ -2,9 +2,11 @@ import type { WorldAdapter } from '../contract/adapter.js';
 import { WorldGate } from '../contract/gate.js';
 import type { ContextRecord, EventId } from '../contract/ids.js';
 import type { PlaceRef } from '../contract/space.js';
+import { OUTSIDE_SPEAKER_ID } from '../contract/types.js';
 import type {
   AgentSnapshot,
   Goal,
+  HeardUtterance,
   KnowledgeRecord,
   KnowledgeRule,
   MemoryRecord,
@@ -28,6 +30,11 @@ import { RelationshipStore } from '../relationships/RelationshipStore.js';
 import { NarrativeStore } from '../narrative/NarrativeStore.js';
 import type { IMind } from '../consciousness/IMind.js';
 import { policyFor } from '../consciousness/policy.js';
+
+/** At most this many heard utterances reach a think input. */
+export const HEARD_LIMIT = 6;
+/** Heard utterances older than this many ticks (half a forager day) are left out. */
+export const HEARD_MAX_AGE_TICKS = 1200;
 
 export interface AgentMindOptions {
   /** Consciousness cadence in ticks; staggered per agent id. */
@@ -262,6 +269,7 @@ export class AgentMind {
         }
       }
     }
+    const heard = this.heardSince(worldView.tick);
     return {
       snapshot,
       recalledMemories: this.memory.retrieve({ tick: worldView.tick, limit: 24 }),
@@ -272,7 +280,35 @@ export class AgentMind {
       trigger,
       ...(sacredPlace ? { sacredPlace } : {}),
       ...(tragedyPlaces.length ? { tragedyPlaces } : {}),
+      ...(heard.length ? { heard } : {}),
     };
+  }
+
+  /**
+   * Words this being heard someone else say, newest first, read from its own
+   * memories. A heard memory is one with a `toldBy` (the event pipeline sets it
+   * for whoever hears an utterance) and words in its utterance. Left out: the
+   * being's own speech (no `toldBy`), ideas injected from outside (`toldBy` 0,
+   * see `injectIdea` — a thought, not something heard), and anything older than
+   * HEARD_MAX_AGE_TICKS. Read only: nothing here touches knowledge.
+   */
+  private heardSince(tick: number): HeardUtterance[] {
+    const heard: HeardUtterance[] = [];
+    for (const m of this.memory.newestSince(tick - HEARD_MAX_AGE_TICKS)) {
+      if (heard.length >= HEARD_LIMIT) break;
+      const said = m.utterance;
+      if (m.toldBy === undefined || m.toldBy === 0 || m.toldBy === this.agentId) continue;
+      if (!said || typeof said.text !== 'string' || said.text.length === 0) continue;
+      heard.push({
+        tick: m.tick,
+        speakerId: m.toldBy,
+        fromOutside: m.toldBy === OUTSIDE_SPEAKER_ID,
+        text: said.text,
+        speechAct: said.speechAct,
+        addressedToYou: said.targetId === this.agentId,
+      });
+    }
+    return heard;
   }
 
   think(snapshot: AgentSnapshot, worldView: WorldView, trigger: ThinkTrigger): MindOutput {

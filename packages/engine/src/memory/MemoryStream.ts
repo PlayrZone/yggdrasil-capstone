@@ -85,6 +85,21 @@ export class MemoryStream {
     return this.records.slice(-n);
   }
 
+  /**
+   * Hot records from `sinceTick` on, newest first. Walks back from the end and
+   * stops at the first older record: records are appended as events happen and
+   * eviction keeps them sorted by tick, so the hot set is in tick order.
+   */
+  newestSince(sinceTick: number): MemoryRecord[] {
+    const out: MemoryRecord[] = [];
+    for (let i = this.records.length - 1; i >= 0; i--) {
+      const m = this.records[i]!;
+      if (m.tick < sinceTick) break;
+      out.push(m);
+    }
+    return out;
+  }
+
   /** O(1). `undefined` once the record has been evicted or released. */
   get(id: number): MemoryRecord | undefined {
     return this.byId.get(id);
