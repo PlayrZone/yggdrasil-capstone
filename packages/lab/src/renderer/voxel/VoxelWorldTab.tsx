@@ -4,12 +4,31 @@ import { WORLD } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
 import { GOAL_NONE, KIND_UNKNOWN, goalWord } from '../sim/protocol.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
-import type { VoxelAnimal, VoxelBeing, VoxelBlockEdit, VoxelResources, VoxelViewHandle } from './seam.js';
+import type { VoxelAnimal, VoxelBeing, VoxelBlockEdit, VoxelResources, VoxelViewHandle, VoxelViewState } from './seam.js';
 
 /** How far one Q / E press turns the camera. */
 const TURN_STEP = Math.PI / 12;
 /** Edits listed in the caption, newest first. */
 const RECENT_EDITS = 5;
+/** Run ticks per real second at 1× (one sim-day of 2400 ticks per 2 real hours, `sim/host.ts`). */
+const TICKS_PER_SECOND_AT_1X = 2400 / 7200;
+
+/** The view's state as the caption shows it: positions to 0.1 m, so walking re-renders the caption at most every 0.1 m. */
+function captionKey(s: VoxelViewState): string {
+  return JSON.stringify({
+    ...s,
+    person: s.person && { x: Math.round(s.person.x * 10), y: Math.round(s.person.y * 10) },
+    lastWindowBuildMs: s.lastWindowBuildMs === null ? null : Math.round(s.lastWindowBuildMs),
+  });
+}
+
+/** -1..1 walk input from the movement keys held down. */
+function moveFrom(keys: ReadonlySet<string>): { forward: number; right: number } {
+  return {
+    forward: (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0),
+    right: (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0),
+  };
+}
 
 /** The last thing a frame said about one being. Dead or dropped beings keep their last record, marked not alive. */
 interface Seen {
@@ -55,6 +74,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const [failure, setFailure] = useState<string | null>(null);
   const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: 0, animals: 0, animalsTotal: 0 });
   const [followed, setFollowed] = useState<number | null>(null);
+  const [vstate, setVstate] = useState<VoxelViewState | null>(null);
+  const vstateKey = useRef('');
+  const inWorldRef = useRef(false);
+  const held = useRef(new Set<string>());
   const [edits, setEdits] = useState<{ count: number; recent: readonly VoxelBlockEdit[] }>({ count: 0, recent: [] });
 
   useEffect(() => { runningRef.current = running; }, [running]);
@@ -155,7 +178,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         visible: document.visibilityState === 'visible',
         focused: document.hasFocus(),
         running: runningRef.current,
-        interacting: false,
+        interacting: inWorldRef.current, // walking needs smooth frames even while the run is paused
       }));
       if (tick === null) return;
       last = tick;
@@ -167,6 +190,13 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       view.setAnimals(animals.current);
       view.render();
       setFollowed(view.followId);
+      const st = view.state;
+      const key = captionKey(st);
+      if (key !== vstateKey.current) {
+        vstateKey.current = key;
+        inWorldRef.current = st.person !== null;
+        setVstate(st);
+      }
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -184,19 +214,46 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     return view.onEditsChanged(update);
   }, [info]);
 
-  // Esc stops following; Q / E turn the camera — while this tab is showing.
+  // Esc leaves the world (or, observing, stops following); Q / E turn the camera; W A S D walk the person — while this tab is showing.
   useEffect(() => {
     if (!active) return;
+    const keys = held.current;
+    const sendMove = (): void => {
+      const m = moveFrom(keys);
+      viewRef.current?.setMoveInput(m.forward, m.right);
+    };
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') viewRef.current?.setFollow(null);
+      const view = viewRef.current;
+      if (e.key === 'Escape') {
+        if (view?.inWorld) view.leaveWorld();
+        else view?.setFollow(null);
+      }
       const target = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const key = e.key.toLowerCase();
-      if (key === 'q') viewRef.current?.rotateCamera(TURN_STEP);
-      else if (key === 'e') viewRef.current?.rotateCamera(-TURN_STEP);
+      if (key === 'q') view?.rotateCamera(TURN_STEP);
+      else if (key === 'e') view?.rotateCamera(-TURN_STEP);
+      else if ('wasd'.includes(key) && key.length === 1) {
+        keys.add(key);
+        sendMove();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (keys.delete(e.key.toLowerCase())) sendMove();
+    };
+    const release = (): void => {
+      keys.clear();
+      sendMove();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', release);
+      release();
+    };
   }, [active]);
 
   let caption: React.ReactNode;
@@ -212,24 +269,54 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   } else if (!info) {
     caption = <p>Building the Gahalla voxel terrain…</p>;
   } else {
+    const st = vstate;
+    const view = viewRef.current;
+    const ground = st?.mode !== 'overview';
+    const walk = st?.walkMPerS ?? 0;
     caption = (
       <>
         <p>
-          <b>{counts.alive}</b> alive of {counts.seen} seen
+          <button disabled={ground} onClick={() => view?.setViewMode('ground')}>Ground (true scale)</button>{' '}
+          <button disabled={!ground} onClick={() => view?.setViewMode('overview')}>Whole world (overview, squeezed)</button>{' '}
+          {st?.person
+            ? <button onClick={() => view?.leaveWorld()}>Leave (Esc)</button>
+            : <button onClick={() => view?.enterWorld()}>Enter the world</button>}
+          {' '}· <b>{counts.alive}</b> alive of {counts.seen} seen
           {counts.alive > counts.drawn && <span className="vwarn"> · only {counts.drawn} of them in this frame — the rest were dropped</span>}
-          {' '}· day {counts.day} · {counts.nodes} resource nodes · {counts.animals} animals
-          {counts.animalsTotal > counts.animals && <span className="vwarn"> (of {counts.animalsTotal} — the rest were dropped)</span>}
-          {' '}· terrain <code>{info.terrainId}</code> ·
-          labels are #id then the being&apos;s own name, or (lab designation) if it has not named itself ·{' '}
-          {followed === null
-            ? 'click a label to follow that being close up'
-            : <>following <b>#{followed}</b> — click its label again or press Esc to see everyone</>}
-          {' '}· scroll to zoom · Q / E turn the camera
+          {' '}· day {counts.day}
+          {counts.animalsTotal > counts.animals && <span className="vwarn"> · the run sent {counts.animals} of {counts.animalsTotal} animals — the rest were dropped</span>}
+          {st && (
+            <>
+              {' '}· in view: <b>{st.beings.inView}</b> of {st.beings.total} beings, <b>{st.nodes.inView}</b> of {st.nodes.total} resource
+              nodes, <b>{st.animals.inView}</b> of {st.animals.total} animals
+            </>
+          )}
+          {' '}· terrain <code>{info.terrainId}</code>
         </p>
+        {st && ground && (
+          <p>
+            <b>Ground view</b>, 1 run unit = 1 m: the run&apos;s plane from ({st.window.x0}, {st.window.y0}) to (
+            {st.window.x0 + st.window.span}, {st.window.y0 + st.window.span}), {st.window.span} m across, centred on{' '}
+            {st.subject === 'person' ? <b>you</b> : st.subject === null ? 'nobody (no one alive)' : <b>#{st.subject}</b>}; it is
+            rebuilt around that subject when it comes within {st.marginM} m of an edge (rebuilt {st.windowBuilds}×
+            {st.lastWindowBuildMs !== null && <>, last took {Math.round(st.lastWindowBuildMs)} ms</>}). Nothing outside it is drawn.
+            {' '}{st.person
+              ? <>You: <b>({st.person.x.toFixed(1)}, {st.person.y.toFixed(1)})</b> in run coordinates · W A S D walk at {walk} m/s relative to the camera · Q / E turn · scroll zooms · you can break or place only blocks within <b>{st.reachM} m</b> of your eyes (the white outline shows one in reach)</>
+              : <>{followed === null ? 'Click a label to centre on that being' : <>Following <b>#{followed}</b> — click its label again or press Esc to go back to the first living being</>} · scroll zooms · Q / E turn · <b>Enter the world</b> to walk in it</>}
+          </p>
+        )}
+        {st && !ground && (
+          <p>
+            <b>Whole-world overview</b>: the run&apos;s {WORLD}-unit plane squeezed onto {(st.window.span * st.metresPerUnit).toFixed(0)} m at{' '}
+            <b>{st.metresPerUnit.toFixed(3)} m/unit</b>, bodies and trees near life size — look only: clicks do nothing here and
+            block edits are not drawn on it. {followed === null ? 'Click a label to follow that being close up' : <>Following <b>#{followed}</b> — click its label again or press Esc to see everyone</>} · scroll zooms · Q / E turn.
+          </p>
+        )}
         <p>
-          <b>Left-click</b> removes the block under the pointer, <b>right-click</b> places a stone block against the face
-          under the pointer · blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size; the world is not rescaled to 1 m) ·
-          edits recorded: <b>{edits.count}</b>
+          {ground
+            ? <><b>Left-click</b> removes the block under the pointer, <b>right-click</b> places a stone block against the face under it</>
+            : <>Block edits happen in the ground view</>}
+          {' '}· blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size) · edits recorded: <b>{edits.count}</b>
           {edits.recent.length > 0 && (
             <>
               {' '}· latest:{' '}
@@ -240,37 +327,37 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
               ))}
             </>
           )}{' '}
-          <button onClick={() => viewRef.current?.resetWorld()}>Reset world</button>
+          <button onClick={() => view?.resetWorld()}>Reset world</button>
         </p>
         <p className="vnote">
           The edit record lives in memory only: it is not saved to disk, and closing the lab or pressing Reset world (which
-          rebuilds the terrain unedited) loses it. A tick is the lab run&apos;s tick when the edit was made; the record is not
-          cleared when a new run starts. There is no inventory yet: removed blocks vanish and placed blocks come from nowhere.
-          Only you can edit — the beings cannot dig or build yet. A being is drawn standing on the top face of the highest block
-          at its position, so it drops one block when the block under it is removed and stands on top of a block placed there,
-          but the ground still does not affect what a being decides: its mind does not know about blocks or edits.
+          rebuilds the terrain unedited) loses it. Block coordinates are in run space (block size {info.blockM} m from the plane&apos;s
+          corner), so an edit stays where it was made when the ground window moves away and comes back. A tick is the lab
+          run&apos;s tick when the edit was made; the record is not cleared when a new run starts. There is no inventory: removed
+          blocks vanish and placed blocks come from nowhere. Only you can edit — the beings cannot dig or build.
         </p>
         <p className="vnote">
-          <b>What is the run&apos;s own:</b> the terrain is built from the run&apos;s geography (its regions and heights): the sea,
-          the lakes and the river are water where the run says water; coast is sand, wetland clay, mountains stone, forest,
-          plains and hills grass. Heights are drawn true (1 m per run metre); there is no snow because the run has none. Trees,
-          bushes, boulders and the small coloured blocks are the run&apos;s resource nodes at the run&apos;s positions (a coloured
-          block is a kind with no fitting model: reeds, mushrooms, clay, salt, ores, water points). The animals are the
-          run&apos;s wildlife, one body per animal, facing the way it last moved.
+          <b>What is the run&apos;s own, at ground scale:</b> distances, positions and heights are the run&apos;s, 1 m per run metre:
+          the spacing of trees, bushes and rocks, how far apart beings stand, how far they walk. The terrain is the run&apos;s
+          geography (sampled every 1.5 m): water where the run says water; coast sand, wetland clay, mountains stone, forest, plains
+          and hills grass; no snow because the run has none. Drawn heights are the run&apos;s plus 1.5 m of ground the engine keeps
+          under its lowest point; near the run&apos;s own steps (lake edges, river banks) a block can be off by more than one block. Trees,
+          bushes, boulders and small coloured blocks are the run&apos;s resource nodes at its positions (a coloured block is a kind with
+          no fitting model). The animals are the run&apos;s wildlife, facing the way they last moved. Speeds are the run&apos;s too: a being
+          walks {walk} m per run tick, which the lab shows as {(walk * TICKS_PER_SECOND_AT_1X).toFixed(2)} m/s at 1× and{' '}
+          {(walk * TICKS_PER_SECOND_AT_1X * 30).toFixed(1)} m/s at 30×; in this view a body&apos;s walk/run animation follows how fast
+          it is drawn moving, so its feet roughly match its travel (at 30× they run).
         </p>
         <p className="vnote">
-          <b>What is still not true:</b> the run&apos;s {WORLD}-unit plane is squeezed onto this {info.sizeM.x.toFixed(0)} m
-          terrain at <b>{info.metresPerUnit.toFixed(3)} m/unit</b>, so spacing is compressed about tenfold while bodies, trees
-          and animals are drawn near life size — forests look crowded and distances here are not the run&apos;s. Resource
-          stock is not drawn: a node looks the same full or picked bare. The ground does not affect what a being does: the
-          run simulates on its own plane, the beings&apos; minds do not know about blocks, and a block edit changes this picture
-          only, never the run. Water is drawn from the unedited ground; the run gives the river no depth, so it is a thin sheet
-          over its bed.
-          Each body is the Gahalla engine&apos;s default block figure, generated from the being&apos;s id: it is cosmetic —
-          the mind did not choose it and does not know about it. Bodies are drawn at the engine&apos;s real size, not scaled
-          to fit the squeezed plane. Walk vs idle follows the run&apos;s own activity (walking or fleeing → walk), not how far the
-          body moves on screen: on the squeezed plane a walking body travels about 0.016 m/s at 1× and 0.5 m/s at 30×, so it
-          walks nearly in place and its feet do not match its travel.
+          <b>What is still not true:</b> the beings&apos; minds do not know about blocks, edits or you: the run simulates on its own
+          plane, and a block edit changes this picture only, never the run (a being is drawn on the top block wherever the run
+          puts it, so it can stand in water or on top of a wall you built). <b>You are not part of the run</b>: the beings cannot
+          perceive your body, and you cannot affect them. Your body walks at the run&apos;s walking pace taken as {walk} m per real
+          second, so at 30× the beings outpace you tenfold. You cannot climb more than one block in a step; water does not stop
+          you (you stand on the block top under it, as the beings are drawn). Resource stock is not drawn: a node looks the same
+          full or picked bare. Water is drawn from the unedited ground; the run gives the river no depth, so it is a thin sheet.
+          Each being&apos;s body is the Gahalla engine&apos;s default block figure generated from its id (cosmetic — the mind did not
+          choose it); yours is the engine&apos;s default avatar on the taller adult figure, so it is the one body unlike all the beings.
         </p>
       </>
     );

@@ -48,11 +48,37 @@ export interface VoxelBlockEdit {
   /** Only the human can edit in this step. */
   readonly by: 'human';
   readonly action: 'break' | 'place';
-  /** Integer block coordinates, z up. */
+  /** Integer block coordinates in RUN space, z up: the same cube wherever the ground window is. */
   readonly block: { readonly x: number; readonly y: number; readonly z: number };
 }
 
+export type VoxelViewMode = 'ground' | 'overview';
+
+/** What the view draws now. Positions are run coordinates (run units; metres in the ground view). */
+export interface VoxelViewState {
+  readonly mode: VoxelViewMode;
+  readonly metresPerUnit: number;
+  /** The piece of the run's plane the terrain covers. */
+  readonly window: { readonly x0: number; readonly y0: number; readonly span: number };
+  /** The ground window is rebuilt around its subject when the subject comes this close to its edge, metres. */
+  readonly marginM: number;
+  /** What the ground window is centred on: a being's id, the person, or null (overview, or nobody alive). */
+  readonly subject: number | 'person' | null;
+  readonly beings: { readonly inView: number; readonly total: number };
+  readonly nodes: { readonly inView: number; readonly total: number };
+  readonly animals: { readonly inView: number; readonly total: number };
+  readonly windowBuilds: number;
+  readonly lastWindowBuildMs: number | null;
+  /** The person's body in run coordinates, or null while observing. The run does not know about it. */
+  readonly person: { readonly x: number; readonly y: number } | null;
+  /** The person's walking speed, m/s. */
+  readonly walkMPerS: number;
+  /** How far from the person's eyes a block may be edited, metres. */
+  readonly reachM: number;
+}
+
 export interface VoxelViewHandle {
+  /** The view now showing (terrain id, scale and size change with the view). */
   readonly info: {
     readonly terrainId: string;
     readonly metresPerUnit: number;
@@ -61,6 +87,15 @@ export interface VoxelViewHandle {
     /** Edge length of one block, metres (the engine's voxel size). */
     readonly blockM: number;
   };
+  readonly state: VoxelViewState;
+  /** Ground (true scale, default) or the whole world squeezed (look only; leaves the world). */
+  setViewMode(mode: VoxelViewMode): void;
+  /** Put a body for the person on the ground beside the followed being; switches to the ground view. */
+  enterWorld(): void;
+  leaveWorld(): void;
+  readonly inWorld: boolean;
+  /** Walk input, each -1..1: forward = away from the camera, right = screen right. Kept until changed. */
+  setMoveInput(forward: number, right: number): void;
   setBeings(list: readonly VoxelBeing[]): void;
   /** The run's resource nodes; replaces any earlier set. Read synchronously. */
   setResources(resources: VoxelResources): void;
@@ -68,12 +103,12 @@ export interface VoxelViewHandle {
   setAnimals(list: readonly VoxelAnimal[]): void;
   /** The run tick that edits made from now on are recorded at. */
   setTick(tick: number): void;
-  /** The being the camera follows close up, or null while it frames everyone. Clicking a label toggles it. */
+  /** The being the camera follows close up (ground view: the window's subject, else the first living being), or null. Clicking a label toggles it. */
   readonly followId: number | null;
   setFollow(id: number | null): void;
   /** Turn the camera around its target, radians. */
   rotateCamera(radians: number): void;
-  /** Every edit since the world was built or last reset, oldest first. Left-click breaks, right-click places, on the canvas. */
+  /** Every edit since the world was built or last reset, oldest first. Left-click breaks, right-click places, on the canvas, in the ground view only. */
   editLog(): readonly VoxelBlockEdit[];
   /** Called after every edit and every reset; returns an unsubscribe. */
   onEditsChanged(listener: () => void): () => void;
