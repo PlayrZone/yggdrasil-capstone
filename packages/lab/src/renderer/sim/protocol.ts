@@ -33,7 +33,7 @@ import type {
   SocietyReport,
 } from '@yggdrasil/engine';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * What a being is DOING — the activity axis. Drawn as a shape (a glyph over the
@@ -88,6 +88,7 @@ const MAX_KINDS = 255;
 export const GOAL_WORDS: readonly string[] = [
   'move to', 'gather', 'dig', 'eat', 'drink', 'sleep', 'build', 'store',
   'take from store', 'give', 'attack', 'craft', 'speak', 'follow', 'flee', 'idle',
+  'place',
 ];
 export const GOAL_NONE = 255;
 
@@ -230,6 +231,19 @@ export interface PersonEvent {
   text: string;
   /** Who else it involved (the giver or receiver of an item, …), if anyone. */
   otherId: number | null;
+}
+
+/**
+ * One cell of the run's shared ground (`Experiment.groundEdits`): integer cell
+ * indices (cell = floor(run coordinate / cellSize)), blocks dug below the
+ * natural ground, and the run items placed on it, bottom first. A cell back to
+ * natural travels as dug 0 with nothing placed.
+ */
+export interface GroundCellWire {
+  x: number;
+  y: number;
+  dug: number;
+  placed: string[];
 }
 
 /** A resource node's stock changed (an entity id from `WorldMessage.resources.ids`). */
@@ -396,8 +410,12 @@ export interface QueryResults {
 }
 
 export type SimCommand =
-  /** Build a new world. `llm` non-null routes conscious minds back over the bridge. */
-  | { kind: 'create'; seed: string; population: number; llm: { model: string } | null }
+  /**
+   * Build a new world. `llm` non-null routes conscious minds back over the
+   * bridge. The run always has a shared ground; `groundBlockM` is its cell size
+   * and block height in metres (the block view's), or null for the engine's default.
+   */
+  | { kind: 'create'; seed: string; population: number; llm: { model: string } | null; groundBlockM: number | null }
   | { kind: 'run'; running: boolean }
   | { kind: 'speed'; mult: number }
   /** Frames are only worth sending while something is drawing them. */
@@ -440,6 +458,8 @@ export interface WorldMessage {
   population: number;
   backend: string;
   resources: ResourcePayload;
+  /** The run's ground grid (metres): cell edge and block height. Its edits travel in frames. */
+  ground: { cellSize: number; blockHeight: number } | null;
 }
 
 export interface FrameMessage {
@@ -472,6 +492,13 @@ export interface FrameMessage {
   personEvents: PersonEvent[];
   /** Resource-node stocks that changed since the last report (nodes that sprouted later are not included). */
   nodeStock: NodeStockUpdate[];
+  /**
+   * Ground cells: every edited cell when `groundAll` (the first frame of a
+   * world and the first after frames turn on), else the cells changed since
+   * the last frame.
+   */
+  ground: GroundCellWire[];
+  groundAll: boolean;
   /**
    * 1 in full daylight, 0 in the dark of night. Full day covers exactly the
    * engine's own day (`isNight` is false); the dusk and dawn crossfades live

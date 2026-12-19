@@ -12,6 +12,7 @@ import {
 } from '../body/index.js';
 import { ActivityRegions, TiledEntities } from '../world/activity.js';
 import type { BodyScale, WorldGeography } from '../world/geography.js';
+import { GroundLayer } from '../world/GroundLayer.js';
 import { AgentMind } from '../agent/AgentMind.js';
 import { CognitionLog } from '../scheduler/CognitionLog.js';
 import { CognitionScheduler } from '../scheduler/CognitionScheduler.js';
@@ -88,6 +89,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
   readonly bus = new SimEventBus();
   readonly perception: PerceptionSystem;
   readonly body: YggdrasilSystem;
+  /** The run's own ground edits (`ExperimentOptions.sharedGround`), or null when it keeps none. */
+  readonly ground: GroundLayer | null;
   readonly minds = new Map<number, AgentMind>();
   readonly agentIds: number[] = [];
   /**
@@ -167,8 +170,12 @@ export class SimRuntime implements RuntimeView, SocietyHost {
     );
     // Terrain elevation feeds the `highland` context feature so mountains read
     // differently from the river valley (ore-in-highlands becomes discoverable).
-    this.perception = new PerceptionSystem(scenario.terrain, this.scale);
-    this.body = new YggdrasilSystem(this.perception, this.geography, this.scale);
+    const geography = this.geography;
+    this.ground = options.sharedGround
+      ? new GroundLayer(options.groundCellSize ?? 1, options.groundBlockHeight ?? 1, (x, y) => geography.heightAt(x, y))
+      : null;
+    this.perception = new PerceptionSystem(scenario.terrain, this.scale, this.ground);
+    this.body = new YggdrasilSystem(this.perception, this.geography, this.scale, this.ground);
     this.narrator = scenario.narrator(this);
     if (mindBackend) {
       this.cognitionLog = new CognitionLog();

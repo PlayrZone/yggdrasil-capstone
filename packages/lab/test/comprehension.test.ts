@@ -518,10 +518,11 @@ describe('the legend tells the truth about what is withheld', () => {
 
 describe('the goal lane', () => {
   it('names every intent the engine can plan, and nothing it cannot', () => {
-    expect(GOAL_WORDS).toHaveLength(16);
-    expect(new Set(GOAL_WORDS).size).toBe(16);
+    expect(GOAL_WORDS).toHaveLength(17);
+    expect(new Set(GOAL_WORDS).size).toBe(17);
     expect(goalWord(0)).toBe('move to');
     expect(goalWord(15)).toBe('idle');
+    expect(goalWord(16)).toBe('place'); // appended with the shared ground's Place act
   });
 
   it('answers null for a being with no plan rather than inventing one', () => {

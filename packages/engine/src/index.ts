@@ -84,6 +84,8 @@ export {
   RIVER_COUNT,
 } from './world/continent.js';
 export { ActivityRegions, TiledEntities } from './world/activity.js';
+export { GroundLayer, GROUND_MAX_DEPTH, GROUND_MAX_HEIGHT } from './world/GroundLayer.js';
+export type { GroundCell } from './world/GroundLayer.js';
 export { valueNoise, smoothstep01 } from './world/noise.js';
 export { scaleReport, SCALE_TABLE, CONTINENT_SCALE, ADULT_HEIGHT_M } from './worlds/forager/scale.js';
 export type { ScaleReport, ScaleRow, ScenarioId } from './worlds/forager/scale.js';
@@ -156,6 +158,7 @@ export type {
   ObservedAgent,
   ObservedResource,
   ObservedStructure,
+  ObservedGround,
   WorldView,
   Goal,
   ThinkTrigger,
@@ -254,9 +257,9 @@ export type {
   Season,
 } from './worlds/forager/types.js';
 export { NEED_PRESSING, NEED_CRITICAL } from './worlds/forager/types.js';
-export { foragerAdapter, foragerEdges, foragerWorld } from './worlds/forager/adapter.js';
+export { foragerAdapter, foragerEdges, foragerWorld, foragerGroundAdapter, foragerGroundEdges } from './worlds/forager/adapter.js';
 export type { ForagerEdges } from './worlds/forager/adapter.js';
-export { FORAGER_ACTIONS } from './worlds/forager/actions.js';
+export { FORAGER_ACTIONS, FORAGER_GROUND_ACTIONS } from './worlds/forager/actions.js';
 export { FORAGER_KINDS } from './worlds/forager/kinds.js';
 // This world's plane, and the two ways in and out of one of its places. A host
 // that is ALREADY in the forager world (the lab, the instrument, a driver) may

@@ -24,6 +24,8 @@ import {
   STAGE_ELDER,
   wildlifeCapacity,
 } from '../src/renderer/sim/protocol.js';
+import { mergeGround } from '../src/renderer/voxel/groundCells.js';
+import type { VoxelGroundCell } from '../src/renderer/voxel/seam.js';
 
 describe('protocol', () => {
   it('is versioned', () => {
@@ -154,5 +156,22 @@ describe('KindCodec', () => {
     expect(codec.size).toBe(255);
     expect(codec.codeOf('one-too-many')).toBe(KIND_UNKNOWN);
     expect(codec.codeOf('kind0')).toBe(0);
+  });
+});
+
+describe('ground cells from frames (the voxel tab’s kept copy)', () => {
+  it('redraws only what changed; a full report also restores cells it no longer lists', () => {
+    const kept = new Map<string, VoxelGroundCell>();
+    const a = { x: 1, y: 2, dug: 1, placed: [] };
+    const b = { x: 3, y: 2, dug: 0, placed: ['wood'] };
+    expect(mergeGround(kept, [a, b], true)).toEqual([a, b]);
+    expect(mergeGround(kept, [a, b], true)).toEqual([]); // the same full report again: nothing to redraw
+    expect(mergeGround(kept, [{ ...a, dug: 2 }], false)).toEqual([{ ...a, dug: 2 }]);
+    expect(mergeGround(kept, [{ x: 9, y: 9, dug: 0, placed: [] }], false)).toEqual([]); // natural and never kept
+    // A full report without b (it was dug back to natural while frames were off): b comes back as natural.
+    expect(mergeGround(kept, [{ ...a, dug: 2 }], true)).toEqual([{ x: 3, y: 2, dug: 0, placed: [] }]);
+    expect([...kept.values()]).toEqual([{ ...a, dug: 2 }]);
+    expect(mergeGround(kept, [{ ...a, dug: 0 }], false)).toEqual([{ ...a, dug: 0 }]);
+    expect(kept.size).toBe(0);
   });
 });

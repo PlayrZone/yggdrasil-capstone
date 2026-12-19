@@ -1,24 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createLabVoxelView } from '@gahalla/lab-voxel-view';
-import { CLASSIC_SCALE, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from '@yggdrasil/engine';
+import { createLabVoxelView, labGroundBlockM } from '@gahalla/lab-voxel-view';
+import { CLASSIC_SCALE, GROUND_MAX_DEPTH, GROUND_MAX_HEIGHT, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
 import { GOAL_NONE, KIND_UNKNOWN, goalWord, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
+import { mergeGround } from './groundCells.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
 import type {
   VoxelAnimal,
   VoxelBeing,
-  VoxelBlockEdit,
-  VoxelHeld,
+  VoxelGroundCell,
   VoxelResources,
   VoxelStructure,
   VoxelViewHandle,
   VoxelViewState,
 } from './seam.js';
 
+/**
+ * The ground cell and block height the lab's runs are made with, metres: the
+ * block view's cube when the Gahalla view is built in, so one run cell is one
+ * block column; null (the engine's default) without it.
+ */
+export const RUN_GROUND_BLOCK_M: number | null = labGroundBlockM;
+
 /** How far one Q / E press turns the camera. */
 const TURN_STEP = Math.PI / 12;
-/** Edits listed in the caption, newest first. */
-const RECENT_EDITS = 5;
+/** The run items a body can place as a block (the run refuses anything else). */
+const PLACEABLE = ['stone', 'clay', 'wood'];
 /** Run ticks per real second at 1× (one sim-day of 2400 ticks per 2 real hours, `sim/host.ts`). */
 const TICKS_PER_SECOND_AT_1X = 2400 / 7200;
 /** A being's walk in the run, metres per run tick (the lab runs the classic scale). */
@@ -150,7 +157,11 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   /** The run's structures so far in this world, and the latest daylight, kept for a view built later. */
   const structures = useRef<VoxelStructure[]>([]);
   const daylight = useRef(1);
-  const [myBlocks, setMyBlocks] = useState<{ items: readonly VoxelHeld[]; selected: number | null }>({ items: [], selected: null });
+  /** The run's edited ground cells in this world, kept for a view built later; and the ground grid the world message gave. */
+  const groundCells = useRef(new Map<string, VoxelGroundCell>());
+  const [groundGrid, setGroundGrid] = useState<{ cellSize: number; blockHeight: number } | null>(null);
+  /** The run item right-click places. */
+  const [placeKind, setPlaceKind] = useState('stone');
   const [info, setInfo] = useState<VoxelViewHandle['info'] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [counts, setCounts] = useState({ alive: 0, drawn: 0, seen: 0, day: 0, nodes: 0, animals: 0, animalsTotal: 0 });
@@ -159,7 +170,6 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const vstateKey = useRef('');
   const inWorldRef = useRef(false);
   const held = useRef(new Set<string>());
-  const [edits, setEdits] = useState<{ count: number; recent: readonly VoxelBlockEdit[] }>({ count: 0, recent: [] });
   const [transcript, setTranscript] = useState<readonly TranscriptLine[]>([]);
   const lineSeq = useRef(0);
   const [sayText, setSayText] = useState('');
@@ -198,6 +208,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         setCarriedVersion((v) => v + 1);
         structures.current = [];
         stocks.current.clear();
+        // A new run starts on natural ground; the view is rebuilt unedited only if it was drawing edits.
+        if (groundCells.current.size > 0) viewRef.current?.setGround([], true);
+        groundCells.current.clear();
+        setGroundGrid(w.ground);
         personRef.current = null;
         personKey.current = '';
         setPerson(null);
@@ -215,7 +229,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     () =>
       client.onFrame((f) => {
         tickRef.current = f.tick;
-        viewRef.current?.setTick(f.tick);
+        if (f.groundAll || f.ground.length > 0) {
+          const changed = mergeGround(groundCells.current, f.ground, f.groundAll);
+          if (changed.length > 0) viewRef.current?.setGround(changed);
+        }
         for (const n of f.names) names.current.set(n.id, n.name);
         for (const u of f.inventories) carried.current.set(u.id, { items: u.items, day: f.day });
         if (f.inventories.length > 0) setCarriedVersion((v) => v + 1);
@@ -296,7 +313,7 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
       if (!canvas || !labels || viewRef.current) return;
       try {
         const view = create(canvas, labels);
-        view.setTick(tickRef.current);
+        view.setGround([...groundCells.current.values()]);
         view.setDaylight(daylight.current);
         view.setStructures(structures.current);
         if (resources.current) view.setResources(resources.current);
@@ -354,22 +371,18 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     return () => cancelAnimationFrame(raf);
   }, [active, info]);
 
-  // The caption's edit record, refreshed by the view after every edit and reset.
+  // With a body in the run, clicks ask the run: a resource node → Gather, a block → Dig (left) or Place (right). The run decides.
+  const placeKindRef = useRef(placeKind);
+  useEffect(() => { placeKindRef.current = placeKind; }, [placeKind]);
   useEffect(() => {
     const view = viewRef.current;
     if (!info || !view) return;
-    const update = (): void => {
-      const log = view.editLog();
-      setEdits({ count: log.length, recent: log.slice(-RECENT_EDITS).reverse() });
-      setMyBlocks({ items: view.inventory(), selected: view.selectedMaterial });
-    };
-    update();
-    const offEdits = view.onEditsChanged(update);
-    // A left-click on a resource node, with a body in the run, asks the run to gather from it; the run decides.
     const offNodes = view.onNodeClick((id) => client.commandPerson({ kind: 'Gather', targetId: id }));
+    const offBlocks = view.onBlockClick((c) =>
+      client.commandPerson(c.action === 'dig' ? { kind: 'Dig', x: c.x, y: c.y } : { kind: 'Place', x: c.x, y: c.y, objectKind: placeKindRef.current }));
     return () => {
-      offEdits();
       offNodes();
+      offBlocks();
     };
   }, [info, client]);
 
@@ -546,15 +559,15 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             rebuilt around that subject when it comes within {st.marginM} m of an edge (rebuilt {st.windowBuilds}×
             {st.lastWindowBuildMs !== null && <>, last took {Math.round(st.lastWindowBuildMs)} ms</>}). Nothing outside it is drawn.
             {' '}{p
-              ? <>W A S D send your body a MoveTo {MOVE_AHEAD_M} m ahead of it, relative to the camera (re-aimed every {MOVE_RESEND_MS / 1000} s while held; letting go sends Idle) · left-click a tree, bush, rock or marker to gather from it · Q / E turn · scroll zooms</>
-              : <>{followed === null ? 'Click a label to centre on that being' : <>Following <b>#{followed}</b> — click its label again or press Esc to go back to the first living being</>} · scroll zooms · Q / E turn · <b>Enter the world</b> to put a body for you into the run</>}
+              ? <>W A S D send your body a MoveTo {MOVE_AHEAD_M} m ahead of it, relative to the camera (re-aimed every {MOVE_RESEND_MS / 1000} s while held; letting go sends Idle) · left-click a tree, bush, rock or marker to gather from it · left-click a block to ask the run to Dig there · right-click to ask it to Place one {placeKind} on the column in front of the face · Q / E turn · scroll zooms</>
+              : <>{followed === null ? 'Click a label to centre on that being' : <>Following <b>#{followed}</b> — click its label again or press Esc to go back to the first living being</>} · scroll zooms · Q / E turn · clicks only look · <b>Enter the world</b> to put a body for you into the run</>}
           </p>
         )}
         {st && !ground && (
           <p>
             <b>Whole-world overview</b>: the run&apos;s {WORLD}-unit plane squeezed onto {(st.window.span * st.metresPerUnit).toFixed(0)} m at{' '}
-            <b>{st.metresPerUnit.toFixed(3)} m/unit</b>, bodies and trees near life size — look only: clicks do nothing here, block edits
-            are not drawn on it and the walk keys do nothing. {followed === null ? 'Click a label to follow that being close up' : <>Following <b>#{followed}</b> — click its label again or press Esc to see everyone</>} · scroll zooms · Q / E turn.
+            <b>{st.metresPerUnit.toFixed(3)} m/unit</b>, bodies and trees near life size — look only: clicks do nothing here, the run&apos;s
+            ground edits are not drawn on it (it shows the natural ground) and the walk keys do nothing. {followed === null ? 'Click a label to follow that being close up' : <>Following <b>#{followed}</b> — click its label again or press Esc to see everyone</>} · scroll zooms · Q / E turn.
           </p>
         )}
         <p>
@@ -604,30 +617,18 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
             )}
         </div>
         <p>
-          <b>Blocks — picture only, not part of the run yet.</b>{' '}
-          {ground
-            ? <><b>Left-click</b> removes the block under the pointer (one of its material goes into &ldquo;Your blocks&rdquo; below the picture — not your run inventory), <b>right-click</b> places one of the material selected there against the face under it{p && <>; with a body, only within <b>{st?.reachM} m</b> of its eyes, and a left-click on a resource node gathers instead</>}</>
-            : <>Block edits happen in the ground view</>}
-          {' '}· blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size) · edits recorded: <b>{edits.count}</b>
-          {edits.recent.length > 0 && (
-            <>
-              {' '}· latest:{' '}
-              {edits.recent.map((e, i) => (
-                <span key={edits.count - i}>
-                  {i > 0 && '; '}tick {e.tick} {e.by} {e.action} {view?.materialName(e.material)} ({e.block.x}, {e.block.y}, {e.block.z})
-                </span>
-              ))}
-            </>
-          )}{' '}
-          <button onClick={() => view?.resetWorld()}>Reset world</button>
-        </p>
-        <p className="vnote">
-          The block edit record lives in memory only: it is not saved to disk, and closing the lab or pressing Reset world (which
-          rebuilds the terrain unedited) loses it. Block coordinates are in run space (block size {info.blockM} m from the plane&apos;s
-          corner), so an edit stays where it was made when the ground window moves away and comes back. A tick is the lab
-          run&apos;s tick when the edit was made; the record (and so &ldquo;Your blocks&rdquo;) is not cleared when a new run starts. One
-          unit per block removed, less one per block placed, by material; placing a material you have none of does nothing. Only you
-          can edit blocks, and the run never hears of it.
+          <b>The ground is the run&apos;s.</b> Blocks are <b>{info.blockM} m</b> cubes (the engine&apos;s voxel size)
+          {groundGrid
+            ? <>; the run&apos;s ground cells are {groundGrid.cellSize} m across and its blocks {groundGrid.blockHeight} m high
+              {Math.abs(groundGrid.cellSize - info.blockM) > 1e-9 && <span className="vwarn"> — not the size of the blocks drawn here, so the run&apos;s edits are not drawn</span>}</>
+            : <span className="vwarn">; this run has no shared ground</span>}
+          {' '}· cells the run has dug or built on, drawn in the ground view: <b>{st?.groundCells ?? 0}</b>.
+          {' '}{p
+            ? <>Left-click a block: your body&apos;s Dig at that column; right-click: its Place on the column in front of the face. The run takes
+              the top block of the column (a block someone placed comes back as what it was made of; natural ground yields exactly what Dig has
+              always yielded — clay when your body is near water, stone otherwise) and answers under &ldquo;The run says&rdquo;; reach is
+              the run&apos;s, {CLASSIC_SCALE.interactRange} m from your body, for you and the beings alike.</>
+            : <>Without a body in the run, clicks only look.</>}
         </p>
         <p className="vnote">
           <b>What is real now:</b> Enter the world puts a body for you into the run itself, beside the being the view is on: an entity
@@ -643,11 +644,23 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           an act (too far, carry none, nothing left) its body says so, listed under &ldquo;The run says&rdquo;.
         </p>
         <p className="vnote">
-          <b>What is not yet:</b> block edits are still picture only — breaking or placing a block changes this picture, never the run,
-          and &ldquo;Your blocks&rdquo; are Gahalla block materials, not run items. Movement in the run still ignores height, obstacles and
-          other bodies, for everyone, beings included: a body walks straight at its target across slopes, through structures and through
-          other bodies, stopping only at deep water and the world&apos;s wall (so a body can be drawn walking up a cliff or standing in a
-          wall you built). The built-in policy does not react to you in words: no language model runs here and none was called; reflex
+          <b>One ground, owned by the run.</b> The run keeps one sparse record of the ground: per cell, how many blocks were dug out
+          (at most {GROUND_MAX_DEPTH}) and the stack of blocks placed on it (at most {GROUND_MAX_HEIGHT} above the natural ground), each
+          with its material. Your body and the beings change it through the same two acts, Dig and Place, under the same reach
+          ({CLASSIC_SCALE.interactRange} m). Place takes one stone, clay or wood the body carries and is refused with none, out of reach,
+          at the height limit, or on a cell a living body stands in. This picture only draws that record — a dug cell is a missing block, a
+          placed block is drawn as stone, clay or wood — and keeps it right when the ground window moves. A dig, a place and a node taken
+          to its last unit are events at a place: beings within sight remember them (attributed to whoever did it) through the same
+          memory path as everything else, and a being&apos;s view and a model mind&apos;s prompt carry one line counting the changed ground
+          within its sight.
+        </p>
+        <p className="vnote">
+          <b>What is not yet:</b> movement in the run ignores the ground&apos;s shape for everyone, beings included: a body walks straight
+          at its target across slopes, across holes dug in the ground and over placed blocks, through structures and through other
+          bodies, stopping only at deep water and the world&apos;s wall (so a body can be drawn walking across a hole, up a cliff or
+          standing in a wall). The built-in policy digs only in the one case it already had (practising a craft it knows, when a material
+          it lacks has no node in sight; it digs where it stands) and never places a block; whether any being dug in this run is the run&apos;s to show, not this caption&apos;s. The
+          whole-world overview shows the natural ground, not the edits. The built-in policy does not react to you in words: no language model runs here and none was called; reflex
           beings ignore what they hear and say only canned lines (an <i>inform</i> greeting from five fixed phrases, and
           <i> share-knowledge</i> filled into a template from a rule they hold). A reflex being may still act on your body as on any other
           body near it. Resource nodes that sprouted after the world was built are not drawn. The beings&apos; inventories are read once per
@@ -673,28 +686,15 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         <canvas ref={canvasRef} className="world3d" />
         <div ref={labelsRef} className="voxel-labels" />
       </div>
-      {info && (
+      {info && person && (
         <div className="vinventory">
-          <span>Your blocks <i>(picture only — not your run inventory)</i>:</span>
-          {myBlocks.items.length === 0 && myBlocks.selected === null && <span className="vnote">none yet — left-click a block in the ground view to take it</span>}
-          {myBlocks.items.map((h) => (
-            <button
-              key={h.material}
-              aria-pressed={myBlocks.selected === h.material}
-              onClick={() => {
-                viewRef.current?.selectMaterial(h.material);
-                setMyBlocks({ items: myBlocks.items, selected: h.material });
-              }}
-            >
-              {h.name} {h.count}
+          <span>Right-click places (from what your body carries in the run):</span>
+          {PLACEABLE.map((kind) => (
+            <button key={kind} aria-pressed={placeKind === kind} onClick={() => setPlaceKind(kind)}>
+              {kind} {carried.current.get(person.id)?.items[kind] ?? 0}
             </button>
           ))}
-          {myBlocks.selected !== null && !myBlocks.items.some((h) => h.material === myBlocks.selected) && (
-            <button aria-pressed disabled>{viewRef.current?.materialName(myBlocks.selected)} 0</button>
-          )}
-          <span className="vnote">
-            {myBlocks.selected === null ? 'click one to choose what right-click places' : <>right-click places <b>{viewRef.current?.materialName(myBlocks.selected)}</b></>}
-          </span>
+          <span className="vnote">with none carried, the run refuses the Place and says so</span>
         </div>
       )}
       <div className="voxelcaption">{caption}</div>

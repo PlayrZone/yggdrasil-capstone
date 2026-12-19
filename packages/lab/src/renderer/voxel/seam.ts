@@ -65,24 +65,19 @@ export interface VoxelStructure {
   readonly y: number;
 }
 
-/** One entry of the Gahalla world's edit record (in memory only). */
-export interface VoxelBlockEdit {
-  /** The lab run's tick when the edit was made. */
-  readonly tick: number;
-  /** Only the human can edit in this step. */
-  readonly by: 'human';
-  readonly action: 'break' | 'place';
-  /** Integer block coordinates in RUN space, z up: the same cube wherever the ground window is. */
-  readonly block: { readonly x: number; readonly y: number; readonly z: number };
-  /** The Gahalla voxel material id removed (break) or placed (place); `materialName` names it. */
-  readonly material: number;
+/** One cell of the run's ground (`Experiment.groundEdits`): integer cell indices, blocks dug, and the run items placed on it, bottom first. */
+export interface VoxelGroundCell {
+  readonly x: number;
+  readonly y: number;
+  readonly dug: number;
+  readonly placed: readonly string[];
 }
 
-/** One block material the person holds (Gahalla voxel materials, not the run's items). */
-export interface VoxelHeld {
-  readonly material: number;
-  readonly name: string;
-  readonly count: number;
+/** A block clicked while the person is in the run: dig that column, or place on that column, at this run point. */
+export interface VoxelBlockClick {
+  readonly action: 'dig' | 'place';
+  readonly x: number;
+  readonly y: number;
 }
 
 export type VoxelViewMode = 'ground' | 'overview';
@@ -107,8 +102,8 @@ export interface VoxelViewState {
   readonly lastWindowBuildMs: number | null;
   /** The person's body where the run last put it (run coordinates), or null when it has none in the run. */
   readonly person: { readonly x: number; readonly y: number } | null;
-  /** How far from the body's eyes a block may be edited, metres (block edits are picture only). */
-  readonly reachM: number;
+  /** Run ground cells differing from the natural ground that are drawn in the current ground window. */
+  readonly groundCells: number;
 }
 
 export interface VoxelViewHandle {
@@ -144,25 +139,15 @@ export interface VoxelViewHandle {
   setStructures(list: readonly VoxelStructure[]): void;
   /** Light and sky follow the frame's daylight (1 day, 0 night). */
   setDaylight(daylight: number): void;
-  /** The run tick that edits made from now on are recorded at. */
-  setTick(tick: number): void;
-  /** The person's block materials (one unit per block removed, less one per block placed), in material order; only those held. */
-  inventory(): readonly VoxelHeld[];
-  /** What right-click places, or null until one is chosen; kept at zero (placing then does nothing). */
-  readonly selectedMaterial: number | null;
-  selectMaterial(material: number | null): void;
-  materialName(material: number): string;
+  /** The run's ground cells, all of them or the ones changed since the last call; `replace` forgets every cell given before (a new run). Drawn in the ground view only. */
+  setGround(cells: readonly VoxelGroundCell[], replace?: boolean): void;
+  /** A block left-clicked (dig) or right-clicked (place) while the person is in the run; the caller asks the run. Returns an unsubscribe. */
+  onBlockClick(listener: (click: VoxelBlockClick) => void): () => void;
   /** The being the camera follows close up (ground view: the window's subject, else the first living being), or null. Clicking a label toggles it. */
   readonly followId: number | null;
   setFollow(id: number | null): void;
   /** Turn the camera around its target, radians. */
   rotateCamera(radians: number): void;
-  /** Every edit since the world was built or last reset, oldest first. Left-click breaks, right-click places the selected material, on the canvas, in the ground view only. */
-  editLog(): readonly VoxelBlockEdit[];
-  /** Called after every edit and every reset; returns an unsubscribe. */
-  onEditsChanged(listener: () => void): () => void;
-  /** Clears the record (and so the person's inventory) and rebuilds the terrain, unedited. */
-  resetWorld(): void;
   /** Draws one frame; sizes itself to the canvas's CSS box. */
   render(): void;
   dispose(): void;

@@ -53,6 +53,19 @@ export interface ExperimentOptions {
    * maker still crafts, but the skill cannot spread by observation — the A/B
    * control isolating whether technological inheritance happens. */
   craftLearning?: boolean;
+  /** Milestone 6: when true, the run owns its ground edits (`world/GroundLayer.ts`).
+   * Dig lowers one cell (at a point within reach; with no point, the first of the
+   * eight cells around the body above the floor, in the fixed order E, N, W, S,
+   * NE, NW, SW, SE — never the body's own) and Place puts a block of a carried
+   * stone, clay or wood on the cell at a point within reach (no point: refused,
+   * 'no-target'); both are acts of the
+   * forager world's ground variant, and the changes are events witnesses see.
+   * Off (default) = nothing changes: same adapter, prompts, events, recordings. */
+  sharedGround?: boolean;
+  /** Edge of one ground cell, metres (default 1). A host that draws blocks passes its block size. */
+  groundCellSize?: number;
+  /** Height of one dug or placed block, metres (default 1). */
+  groundBlockHeight?: number;
   /** Wall-clock source for cognition latency, supplied by the host. Purely
    * observational — nothing in the sim reads it, so it cannot affect
    * determinism. Tests inject a fake; omitted = the real clock. */

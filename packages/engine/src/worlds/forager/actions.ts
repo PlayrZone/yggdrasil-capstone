@@ -108,3 +108,21 @@ export const FORAGER_ACTIONS: readonly ForagerAction[] = [
   act('Flee', 'Flee', [PLACE], { at: 11 }),
   act('Idle', 'Wait', [DURATION], { at: 9, endsLine: true }),
 ];
+
+/**
+ * THE SAME VERBS ON A GROUND THE RUN OWNS (Milestone 6, `sharedGround`). Dig
+ * may name a place within reach, and Place puts one carried block of stone,
+ * clay or wood on one. A separate list, so a run without shared ground offers
+ * exactly the verbs and argument shapes above, byte for byte.
+ */
+export const FORAGER_GROUND_ACTIONS: readonly ForagerAction[] = [
+  ...FORAGER_ACTIONS.map((a) =>
+    a.id === 'Dig'
+      ? act('Dig', 'Take', [PLACE], { at: 5, shape: 'x?,y?', gloss: '(dig one block out of the ground within reach, or where you stand)' })
+      : a,
+  ),
+  act('Place', 'Build', [OBJECT_KIND, PLACE], {
+    at: 14,
+    gloss: '(put one block of stone, clay or wood you carry on the ground within reach)',
+  }),
+];

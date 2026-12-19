@@ -2,7 +2,8 @@ import type { WorldAdapter } from '../../contract/adapter.js';
 import type { WorldEdges } from '../../contract/edges.js';
 import type { PlaceRef } from '../../contract/space.js';
 import { defineForagerWorld } from './define.js';
-import { FORAGER_ACTIONS } from './actions.js';
+import type { ForagerWorldSpec } from './define.js';
+import { FORAGER_ACTIONS, FORAGER_GROUND_ACTIONS } from './actions.js';
 import { FORAGER_KINDS } from './kinds.js';
 import { foragerReflexPolicy } from './reflexPolicy.js';
 import { at, foragerCodec, foragerSpace, pointOf, xOf, yOf } from './space.js';
@@ -26,7 +27,7 @@ import { seasonAt } from '../../body/index.js';
  *  - `SawAgent` and `FoundResource` are never emitted by any system, yet carry
  *    salience. Kept for the same reason.
  */
-export const foragerAdapter: WorldAdapter = defineForagerWorld({
+const FORAGER_SPEC: ForagerWorldSpec = {
   id: 'forager-continent',
   version: '1',
 
@@ -232,6 +233,32 @@ export const foragerAdapter: WorldAdapter = defineForagerWorld({
     { id: 'SawAgent', salience: 0.1, causal: false },
     { id: 'FoundResource', salience: 0.3 },
   ],
+};
+
+export const foragerAdapter: WorldAdapter = defineForagerWorld(FORAGER_SPEC);
+
+/**
+ * THE SAME CONTINENT ON A GROUND THE RUN OWNS (Milestone 6, `sharedGround`).
+ * Everything above, plus: Dig may name a place and Place exists
+ * (`FORAGER_GROUND_ACTIONS`), and three things that can happen —
+ *  · `DugGround`: a block came out of a cell (what came out rides as
+ *    `objectKind`, the cell and its new level in the payload);
+ *  · `PlacedBlock`: a block went onto a cell (same payload);
+ *  · `NodeExhausted`: a gather took a node's last unit (`objectKind` is the
+ *    node's kind, so a witness remembers WHICH source is used up).
+ * A different id, because a prompt composed from it lists different verbs and
+ * a record must be able to say which world it was composed for.
+ */
+export const foragerGroundAdapter: WorldAdapter = defineForagerWorld({
+  ...FORAGER_SPEC,
+  id: 'forager-continent-ground',
+  actions: FORAGER_GROUND_ACTIONS,
+  events: [
+    ...FORAGER_SPEC.events,
+    { id: 'DugGround', salience: 0.3, outcome: 'success' },
+    { id: 'PlacedBlock', salience: 0.3, outcome: 'success' },
+    { id: 'NodeExhausted', salience: 0.4 },
+  ],
 });
 
 /**
@@ -263,6 +290,9 @@ export const foragerEdges: ForagerEdges = Object.freeze({
   xOf,
   yOf,
 });
+
+/** The ground variant's edges: the same codec and readers, its own adapter. */
+export const foragerGroundEdges: ForagerEdges = Object.freeze({ ...foragerEdges, adapter: foragerGroundAdapter });
 
 /** The world as one thing, for a caller that wants both halves named together. */
 export const foragerWorld: { readonly adapter: WorldAdapter; readonly edges: ForagerEdges } = Object.freeze({

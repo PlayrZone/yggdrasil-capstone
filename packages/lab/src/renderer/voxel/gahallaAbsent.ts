@@ -6,3 +6,6 @@ import type { CreateVoxelView } from './seam.js';
  * and says so; nothing pretends to draw.
  */
 export const createLabVoxelView: CreateVoxelView | null = null;
+
+/** No block view, so no block size to match: runs use the engine's default ground cell. */
+export const labGroundBlockM: number | null = null;

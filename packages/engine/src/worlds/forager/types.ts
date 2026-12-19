@@ -139,7 +139,9 @@ export type IntentKind =
   | 'Speak'
   | 'Follow'
   | 'Flee'
-  | 'Idle';
+  | 'Idle'
+  // Milestone 6, the ground variant only (`foragerGroundAdapter`): put one block on the ground.
+  | 'Place';
 
 /**
  * Context features captured AT THE MOMENT a memory forms — the learning
@@ -192,7 +194,11 @@ export type SimEventType =
   | 'UtteranceSpoken'
   | 'IntentRejected'
   | 'SawAgent'
-  | 'FoundResource';
+  | 'FoundResource'
+  // Milestone 6, emitted only with `sharedGround` (declared by `foragerGroundAdapter`).
+  | 'DugGround'
+  | 'PlacedBlock'
+  | 'NodeExhausted';
 
 // ─── Time ────────────────────────────────────────────────────────────────────
 

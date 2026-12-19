@@ -14,6 +14,7 @@ import { isNight } from './WorldRegularities.js';
 import { seasonAt } from './Climate.js';
 import { CLASSIC_SCALE } from '../world/geography.js';
 import type { BodyScale } from '../world/geography.js';
+import type { GroundLayer } from '../world/GroundLayer.js';
 
 /** Component key: 'Structure'. */
 export interface Structure {
@@ -52,6 +53,8 @@ export class PerceptionSystem {
   constructor(
     private readonly terrain?: TerrainField,
     private readonly scale: BodyScale = CLASSIC_SCALE,
+    /** The run's ground edits (`sharedGround`), or null when the run keeps none. */
+    private readonly ground: GroundLayer | null = null,
   ) {}
 
   radius(tick: number): number {
@@ -97,6 +100,10 @@ export class PerceptionSystem {
       const structure = entity.components['Structure'] as Structure;
       const t = entity.components['Transform2D'] as Transform2D;
       view.structures.push({ id: entity.id, kind: structure.kind, place: at(t.x, t.y) });
+    }
+    if (this.ground) {
+      const changed = this.ground.seenFrom(self.x, self.y, r);
+      if (changed.length > 0) view.ground = changed;
     }
     return view;
   }

@@ -23,7 +23,7 @@ import { brushReduce, NO_BRUSH, shouldScrollToBrush, type Brush } from './roster
 import type { RosterRow } from './roster.js';
 import { cycleCandidate, type PickCandidate } from './crowd.js';
 import { isSpecimenId } from './legibility.js';
-import { VoxelWorldTab } from './voxel/VoxelWorldTab.js';
+import { RUN_GROUND_BLOCK_M, VoxelWorldTab } from './voxel/VoxelWorldTab.js';
 
 type Tab = 'world' | 'voxel' | 'activity' | 'analysis' | 'society' | 'culture' | 'reports';
 
@@ -750,7 +750,7 @@ export function App(): React.ReactElement {
     setFollowing(false);
     setTiesOn(false);
     client.setSpeed(SPEED_PRESETS[speedIdx]!.mult);
-    client.createWorld(seed, agentCount, llm.hasKey ? { model: llm.model } : null);
+    client.createWorld(seed, agentCount, llm.hasKey ? { model: llm.model } : null, RUN_GROUND_BLOCK_M);
   }, [client, seed, agentCount, llm, speedIdx]);
 
   const restart = useCallback(() => {

@@ -19,6 +19,8 @@ import {
 import { coldPressure, hungerRateMultiplier } from './Climate.js';
 import { CLASSIC_SCALE, classicGeography } from '../world/geography.js';
 import type { BodyScale, WorldGeography } from '../world/geography.js';
+import { GROUND_MAX_HEIGHT } from '../world/GroundLayer.js';
+import type { GroundLayer } from '../world/GroundLayer.js';
 
 const ATTACK_DAMAGE = 15;
 
@@ -29,6 +31,12 @@ const EAT_HUNGER_RELIEF = 55;
 const SICK_SAFETY_HIT = 15;
 
 const BUILD_COST: Record<BuildKind, number> = { shelter: 3, wall: 1, container: 2 };
+
+/** What a body can put on the ground as a block (`Place`, shared ground only). */
+const PLACEABLE = new Set<ObjectKind>(['stone', 'clay', 'wood']);
+
+/** Where an unaimed Dig looks, one cell from the body's own (north is −y): E, N, W, S, NE, NW, SW, SE. */
+const UNAIMED_DIG_ORDER: readonly (readonly [number, number])[] = [[1, 0], [0, -1], [-1, 0], [0, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]];
 
 /** Hoisted so the per-agent, per-tick company query allocates nothing. */
 const IS_ALIVE = (entity: Entity): boolean =>
@@ -76,6 +84,8 @@ export class YggdrasilSystem {
     private readonly geography: WorldGeography = classicGeography,
     /** How far a metre is: reach, pace, earshot. See `world/geography.ts`. */
     private readonly scale: BodyScale = CLASSIC_SCALE,
+    /** The run's ground edits (`sharedGround`), or null: then Dig takes from nowhere and Place is refused. */
+    private readonly ground: GroundLayer | null = null,
   ) {}
 
   step(world: World, tick: number, bus: SimEventBus): void {
@@ -369,6 +379,20 @@ export class YggdrasilSystem {
           y: t.y,
           payload: { objectKind: yieldKind },
         });
+        // On a ground the run owns, taking a node's last unit is a happening
+        // of its own, at the node, so a witness remembers that source is used up.
+        if (this.ground && node.value.stock <= 0) {
+          const nt = world.getEntity(node.id)?.components['Transform2D'] as Transform2D | undefined;
+          bus.emit({
+            tick,
+            type: 'NodeExhausted',
+            actorId: entity.id,
+            targetIds: [node.id],
+            x: nt?.x ?? t.x,
+            y: nt?.y ?? t.y,
+            payload: { objectKind: node.value.kind },
+          });
+        }
         this.advance(body);
         return;
       }
@@ -378,6 +402,7 @@ export class YggdrasilSystem {
         // reflex never does. It lets earth/clay/stone be won anywhere, so
         // building (and later brick/clay craft) can be DISCOVERED.
         const dug: ObjectKind = context.nearWater ? 'clay' : 'stone';
+        if (this.ground) return this.digGround(this.ground, entity, body, t, intent, dug, tick, bus, reject);
         addItem(body.inventory, dug, 1);
         bus.emit({
           tick,
@@ -677,7 +702,107 @@ export class YggdrasilSystem {
         if (body.intentTicks >= (intent.durationTicks ?? 30)) this.advance(body);
         return;
       }
+      case 'Place': {
+        const ground = this.ground;
+        if (!ground) return reject('no-ground');
+        const kind = intent.objectKind;
+        if (kind === undefined || !PLACEABLE.has(kind)) return reject('not-placeable');
+        if ((body.inventory[kind] ?? 0) <= 0) return reject('not-in-inventory');
+        if (!Number.isFinite(intent.x) || !Number.isFinite(intent.y)) return reject('no-target'); // the placer's own cell is never free
+        const cell = this.reachableCell(ground, t, intent);
+        if (!cell) return reject('out-of-range');
+        if (ground.level(cell.x, cell.y) >= GROUND_MAX_HEIGHT) return reject('at-ceiling');
+        if (this.cellOccupied(world, ground, cell)) return reject('occupied');
+        ground.place(cell.x, cell.y, kind);
+        removeItem(body.inventory, kind, 1);
+        const c = ground.centreOf(cell.x, cell.y);
+        bus.emit({
+          tick,
+          type: 'PlacedBlock',
+          actorId: entity.id,
+          targetIds: [],
+          x: c.x,
+          y: c.y,
+          payload: { objectKind: kind, cellX: cell.x, cellY: cell.y, level: ground.level(cell.x, cell.y) },
+        });
+        this.advance(body);
+        return;
+      }
     }
+  }
+
+  /**
+   * Dig on a ground the run owns: one block out of the cell at the act's point
+   * (within reach), or with no point the first of the eight neighbouring cells
+   * (`UNAIMED_DIG_ORDER`) above the floor — never under the body. A placed block comes back as its own
+   * material; natural ground yields what Dig always has (`natural`).
+   */
+  private digGround(
+    ground: GroundLayer,
+    entity: Entity,
+    body: GahallianBody,
+    t: Transform2D,
+    intent: Intent,
+    natural: ObjectKind,
+    tick: number,
+    bus: SimEventBus,
+    reject: (reason: string) => void,
+  ): void {
+    let cell: { x: number; y: number } | undefined;
+    let taken: string | null = null;
+    if (Number.isFinite(intent.x) && Number.isFinite(intent.y)) {
+      cell = this.reachableCell(ground, t, intent);
+      if (!cell) return reject('out-of-range');
+      taken = ground.dig(cell.x, cell.y, natural);
+    } else {
+      // Unaimed: never under the body; the first neighbour in a fixed order that is above the floor (and in reach — checked, not assumed).
+      const own = ground.cellOf(t.x, t.y);
+      const r = this.scale.interactRange;
+      for (const [dx, dy] of UNAIMED_DIG_ORDER) {
+        const m = ground.centreOf(own.x + dx, own.y + dy);
+        if ((m.x - t.x) * (m.x - t.x) + (m.y - t.y) * (m.y - t.y) > r * r) continue;
+        taken = ground.dig(own.x + dx, own.y + dy, natural);
+        if (taken !== null) {
+          cell = { x: own.x + dx, y: own.y + dy };
+          break;
+        }
+      }
+    }
+    if (taken === null || !cell) return reject('at-floor');
+    addItem(body.inventory, taken as ObjectKind, 1);
+    const c = ground.centreOf(cell.x, cell.y);
+    bus.emit({
+      tick,
+      type: 'DugGround',
+      actorId: entity.id,
+      targetIds: [],
+      x: c.x,
+      y: c.y,
+      payload: { objectKind: taken, cellX: cell.x, cellY: cell.y, level: ground.level(cell.x, cell.y) },
+    });
+    this.advance(body);
+  }
+
+  /** The cell an act's point names (the body's own position when it has none), or undefined when beyond `interactRange` of the body. */
+  private reachableCell(ground: GroundLayer, t: Transform2D, intent: Intent): { x: number; y: number } | undefined {
+    const aimed = Number.isFinite(intent.x) && Number.isFinite(intent.y);
+    const x = aimed ? intent.x! : t.x;
+    const y = aimed ? intent.y! : t.y;
+    const r = this.scale.interactRange;
+    if ((x - t.x) * (x - t.x) + (y - t.y) * (y - t.y) > r * r) return undefined;
+    return ground.cellOf(x, y);
+  }
+
+  /** Whether a living body stands in the cell. */
+  private cellOccupied(world: World, ground: GroundLayer, cell: { x: number; y: number }): boolean {
+    const c = ground.centreOf(cell.x, cell.y);
+    for (const entity of world.spatial.within('GahallianBody', c.x, c.y, ground.cellSize)) {
+      if (!IS_ALIVE(entity)) continue;
+      const bt = entity.components['Transform2D'] as Transform2D;
+      const at = ground.cellOf(bt.x, bt.y);
+      if (at.x === cell.x && at.y === cell.y) return true;
+    }
+    return false;
   }
 
   private advance(body: GahallianBody): void {

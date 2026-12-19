@@ -6,7 +6,7 @@ import {
   TICKS_PER_SEASON,
   TICKS_PER_YEAR,
   encodeThinkInputPlaces,
-  foragerEdges,
+  foragerGroundEdges,
 } from '@yggdrasil/engine';
 import type { IMindBackend, IntentKind, SimEvent, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import {
@@ -37,6 +37,7 @@ import {
   type DeathMark,
   type FeedItem,
   type FrameArrays,
+  type GroundCellWire,
   type InventoryUpdate,
   type NameUpdate,
   type NodeStockUpdate,
@@ -125,6 +126,7 @@ const ACT_BY_INTENT: Record<IntentKind, number> = {
   Follow: ACT_WALKING,
   Gather: ACT_WORKING,
   Dig: ACT_WORKING,
+  Place: ACT_WORKING,
   Craft: ACT_WORKING,
   Build: ACT_WORKING,
   Deposit: ACT_WORKING,
@@ -188,7 +190,7 @@ interface Track {
  */
 const GOAL_BY_INTENT: Record<IntentKind, number> = {
   MoveTo: 0, Gather: 1, Dig: 2, Eat: 3, Drink: 4, Sleep: 5, Build: 6, Deposit: 7,
-  Withdraw: 8, Give: 9, Attack: 10, Craft: 11, Speak: 12, Follow: 13, Flee: 14, Idle: 15,
+  Withdraw: 8, Give: 9, Attack: 10, Craft: 11, Speak: 12, Follow: 13, Flee: 14, Idle: 15, Place: 16,
 };
 
 /** Need pressure onto the wire's byte lane, clamped — the engine's [0, 100]. */
@@ -218,6 +220,10 @@ const REFUSAL_WORDS: Record<string, string> = {
   'no-water': `no water source within ${CLASSIC_SCALE.giveRange} m`,
   'no-target': 'no place to go to',
   'nothing-to-say': 'nothing to say',
+  'at-floor': 'the hole is as deep as the run lets it go',
+  'at-ceiling': 'the pile is as high as the run lets it go',
+  occupied: 'a living body stands there',
+  'not-placeable': 'only stone, clay or wood can be placed',
 };
 
 /** An event by or aimed at the person's body, in words. */
@@ -307,6 +313,9 @@ function eventPhrase(type: string, payload: Record<string, unknown>): string {
     case 'FoughtPredator': return `fought off a ${payload['predator'] ?? 'predator'}`;
     case 'KilledPredator': return `KILLED a ${payload['predator'] ?? 'predator'}!`;
     case 'Crafted': return `crafted a ${payload['made'] ?? 'tool'}`;
+    case 'DugGround': return `dug a block of ${payload['objectKind'] ?? 'ground'} out of the ground (level now ${payload['level'] ?? '?'})`;
+    case 'PlacedBlock': return `placed a block of ${payload['objectKind'] ?? 'something'} (level now ${payload['level'] ?? '?'})`;
+    case 'NodeExhausted': return `took the last of a ${payload['objectKind'] ?? 'node'}: it is used up`;
     case 'ChildBorn': return 'a child was born';
     case 'SleptInShelter': case 'Slept': return 'slept';
     // "IntentRejected" = a plan step the world wouldn't allow (e.g. out of range,
@@ -372,6 +381,9 @@ export class SimHost {
   /** Each resource node's stock as last put on the wire. */
   private sentStock = new Map<number, number>();
   private nodeStockQueue: NodeStockUpdate[] = [];
+  /** Where the ground's change list was last read up to, and whether the next frame carries every edited cell. */
+  private groundCursor = 0;
+  private groundResend = true;
   private lastEventCount = 0;
   private feedSeq = 0;
   private readonly pool: FrameArrays[] = [];
@@ -425,7 +437,7 @@ export class SimHost {
   private dispatch(cmd: SimCommand): void {
     switch (cmd.kind) {
       case 'create':
-        this.create(cmd.seed, cmd.population, cmd.llm);
+        this.create(cmd.seed, cmd.population, cmd.llm, cmd.groundBlockM);
         break;
       case 'run':
         this.running = cmd.running;
@@ -448,6 +460,7 @@ export class SimHost {
         if (cmd.on) {
           this.scanStructures(); // catch up on everything raised while nobody looked
           this.scanStocks();
+          this.groundResend = true;
           this.capture(this.now());
           this.emitFrame(this.now());
         }
@@ -553,13 +566,20 @@ export class SimHost {
 
   // ── world lifecycle ────────────────────────────────────────────────────────
 
-  private create(seed: string, population: number, llm: { model: string } | null): void {
+  private create(seed: string, population: number, llm: { model: string } | null, groundBlockM: number | null): void {
     this.dispose();
     // Both lab scenarios — classic and continent — are the forager continent,
-    // so its adapter is the one the engine will compose prompts from. When the
-    // lab offers a second world this must come from that run's own scenario.
-    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerEdges) : null;
-    const exp = new Experiment({ seed, agentCount: population, ...(this.backend ? { mindBackend: this.backend } : {}) });
+    // and the lab's runs share one ground, so the forager-with-ground adapter is
+    // the one the engine will compose prompts from. When the lab offers a second
+    // world this must come from that run's own scenario.
+    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerGroundEdges) : null;
+    const exp = new Experiment({
+      seed,
+      agentCount: population,
+      sharedGround: true,
+      ...(groundBlockM !== null ? { groundCellSize: groundBlockM, groundBlockHeight: groundBlockM } : {}),
+      ...(this.backend ? { mindBackend: this.backend } : {}),
+    });
     this.exp = exp;
     // Utterances are taken as they happen: who heard one is a question about
     // where everyone stood at that moment, which a later scan cannot answer.
@@ -595,7 +615,7 @@ export class SimHost {
       this.sentStock.set(n.id, stock[i]!);
     }
     const resources = { kinds: kinds.names(), count: nodes.length, pos, kind, ids, stock };
-    this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources }, resourceBuffers(resources));
+    this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources, ground: exp.groundGrid }, resourceBuffers(resources));
     this.scanStructures();
     this.emitFrame(this.now());
     this.emitStats();
@@ -619,6 +639,8 @@ export class SimHost {
     this.personEventQueue = [];
     this.sentStock.clear();
     this.nodeStockQueue = [];
+    this.groundCursor = 0;
+    this.groundResend = true;
     this.wildCount = 0;
     this.selectedId = null;
     this.pool.length = 0;
@@ -886,6 +908,11 @@ export class SimHost {
     this.personEventQueue = [];
     const nodeStock = this.nodeStockQueue;
     this.nodeStockQueue = [];
+    const groundAll = this.groundResend;
+    this.groundResend = false;
+    const changes = exp.groundChangesSince(this.groundCursor);
+    this.groundCursor = changes.cursor;
+    const ground: GroundCellWire[] = (groundAll ? exp.groundEdits() : changes.cells).map((c) => ({ x: c.x, y: c.y, dug: c.dug, placed: [...c.placed] }));
     const person = this.personFrame(exp, t);
     this.port.post(
       {
@@ -905,6 +932,8 @@ export class SimHost {
         person,
         personEvents,
         nodeStock,
+        ground,
+        groundAll,
         daylight: daylightAt(exp.tick),
         arrays,
       },

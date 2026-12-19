@@ -61,7 +61,7 @@ function boot(seed = 'genesis-01', population = 40): { host: SimHost; port: Reco
   const port = new Recorder();
   const clock = fakeClock();
   const host = new SimHost(port, clock.now);
-  host.handle({ kind: 'create', seed, population, llm: null });
+  host.handle({ kind: 'create', seed, population, llm: null, groundBlockM: null });
   return { host, port, clock };
 }
 
@@ -100,7 +100,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
       host.pump();
     }
     const hosted = host.experiment!;
-    const direct = new Experiment({ seed: 'genesis-01', agentCount: 60 });
+    const direct = new Experiment({ seed: 'genesis-01', agentCount: 60, sharedGround: true }); // the lab's runs share one ground
     direct.advance(hosted.tick);
     expect(hosted.tick).toBeGreaterThanOrEqual(600);
     expect(fingerprint(hosted)).toBe(fingerprint(direct));
@@ -113,7 +113,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
     const port = new Recorder();
     const clock = slowClock(3);
     const host = new SimHost(port, clock.now);
-    host.handle({ kind: 'create', seed: 'slowmachine', population: 40, llm: null });
+    host.handle({ kind: 'create', seed: 'slowmachine', population: 40, llm: null, groundBlockM: null });
     host.handle({ kind: 'speed', mult: 2400 });
     host.handle({ kind: 'run', running: true });
     for (let i = 0; i < 30; i++) {
@@ -126,7 +126,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
     expect(hosted.tick).toBeGreaterThan(0);
     expect(hosted.tick).toBeLessThan(30 * 80); // it really did fall behind
 
-    const direct = new Experiment({ seed: 'slowmachine', agentCount: 40 });
+    const direct = new Experiment({ seed: 'slowmachine', agentCount: 40, sharedGround: true });
     direct.advance(hosted.tick);
     expect(fingerprint(hosted)).toBe(fingerprint(direct));
   });
@@ -139,7 +139,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
       clock.advance(8);
       host.pump();
     }
-    const direct = new Experiment({ seed: 'drip', agentCount: 30 });
+    const direct = new Experiment({ seed: 'drip', agentCount: 30, sharedGround: true });
     direct.advance(host.experiment!.tick);
     expect(host.experiment!.tick).toBeGreaterThan(0);
     expect(fingerprint(host.experiment!)).toBe(fingerprint(direct));
@@ -435,7 +435,7 @@ describe('SimHost — the speed label must not lie', () => {
     const port = new Recorder();
     const clock = slowClock(3);
     const host = new SimHost(port, clock.now);
-    host.handle({ kind: 'create', seed: 'rate-slow', population: 40, llm: null });
+    host.handle({ kind: 'create', seed: 'rate-slow', population: 40, llm: null, groundBlockM: null });
     host.handle({ kind: 'speed', mult: 2400 });
     host.handle({ kind: 'run', running: true });
     for (let i = 0; i < 40; i++) {
@@ -602,6 +602,60 @@ describe('SimHost — the person as a body in the run', () => {
     expect(exp.people.size).toBe(0);
     host.handle({ kind: 'person', intent: { kind: 'Idle' } });
     expect(port.last('person-answer')).toMatchObject({ accepted: false, reason: 'not-in-the-world' });
+  });
+
+  it('runs on a shared ground of the asked block size; frames carry every edited cell first, then the changes', () => {
+    const port = new Recorder();
+    const clock = fakeClock();
+    const host = new SimHost(port, clock.now);
+    host.handle({ kind: 'create', seed: 'ground', population: 2, llm: null, groundBlockM: 0.75 });
+    const exp = host.experiment!;
+    expect(port.last('world')!.ground).toEqual({ cellSize: 0.75, blockHeight: 0.75 });
+    expect(port.last('frame')).toMatchObject({ ground: [], groundAll: true });
+
+    const o = exp.geography.origin;
+    let dx = 0;
+    while (exp.geography.isDeepWater(o.x + dx, o.y)) dx += 5;
+    host.handle({ kind: 'enter', x: o.x + dx, y: o.y });
+    const pid = port.last('frame')!.person!.id;
+    const at = exp.world.getEntity(pid)!.components['Transform2D'] as { x: number; y: number };
+    exp.grantItems(pid, { wood: 1 }, 'add');
+    const runFor = (pumps: number): void => {
+      host.handle({ kind: 'speed', mult: 30 });
+      host.handle({ kind: 'run', running: true });
+      for (let i = 0; i < pumps; i++) {
+        clock.advance(100);
+        host.pump();
+      }
+      host.handle({ kind: 'run', running: false });
+    };
+
+    // A dig out of reach is refused in words; one in reach lowers the cell and comes over the wire as a change.
+    host.handle({ kind: 'person', intent: { kind: 'Dig', x: at.x + 20, y: at.y } });
+    runFor(2);
+    const cellX = Math.floor((at.x + 1) / 0.75);
+    const cellY = Math.floor(at.y / 0.75);
+    host.handle({ kind: 'person', intent: { kind: 'Dig', x: at.x + 1, y: at.y } });
+    runFor(2);
+    host.handle({ kind: 'person', intent: { kind: 'Place', x: at.x - 1, y: at.y, objectKind: 'wood' } });
+    runFor(2);
+    const frames = port.all('frame');
+    const said = frames.flatMap((f) => f.personEvents).map((e) => e.text);
+    expect(said.some((t) => t.startsWith('could not dig: too far'))).toBe(true);
+    expect(said.some((t) => t.startsWith('dug a block of '))).toBe(true);
+    expect(said.some((t) => t.startsWith('placed a block of wood'))).toBe(true);
+    const changes = frames.filter((f) => !f.groundAll).flatMap((f) => f.ground);
+    expect(changes.find((c) => c.x === cellX && c.y === cellY)).toMatchObject({ dug: 1, placed: [] });
+    expect(changes.some((c) => c.placed.join() === 'wood')).toBe(true);
+    expect(changes).toHaveLength(2); // each change once
+
+    // Frames off, then on again: the next frame carries every edited cell.
+    host.handle({ kind: 'frames', on: false });
+    host.handle({ kind: 'frames', on: true });
+    const resent = port.last('frame')!;
+    expect(resent.groundAll).toBe(true);
+    expect(resent.ground).toEqual(exp.groundEdits().map((c) => ({ ...c, placed: [...c.placed] })));
+    expect(resent.ground).toHaveLength(2);
   });
 });
 

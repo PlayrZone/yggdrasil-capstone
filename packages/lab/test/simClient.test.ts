@@ -195,7 +195,7 @@ describe('SimClient — normal traffic', () => {
     worker().deliver({
       kind: 'frame', tick: 10, day: 1, beings: 0, beingsAlive: 0, wildlife: 0, wildlifeTotal: 0,
       animalKinds: [], structures: [], names: [], inventories: [], deaths: [], speech: [],
-      person: null, personEvents: [], nodeStock: [], daylight: 1, arrays: allocFrameArrays(4, 4),
+      person: null, personEvents: [], nodeStock: [], ground: [], groundAll: true, daylight: 1, arrays: allocFrameArrays(4, 4),
     });
     expect(worker().kinds()).toEqual(['create', 'ack']);
     expect(client.currentFault).toBeNull();

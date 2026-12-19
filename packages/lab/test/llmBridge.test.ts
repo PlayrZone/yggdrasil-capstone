@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildThinkPrompt, decodeThinkInputPlaces, foragerAdapter, foragerEdges, retryPrompt } from '@yggdrasil/engine';
+import {
+  buildThinkPrompt,
+  decodeThinkInputPlaces,
+  foragerAdapter,
+  foragerEdges,
+  foragerGroundAdapter,
+  foragerGroundEdges,
+  retryPrompt,
+} from '@yggdrasil/engine';
 import type { SpaceCodec, ThinkInput } from '@yggdrasil/engine';
 
 const foragerPlaces = foragerEdges.codec;
@@ -180,6 +188,18 @@ describe('llmComplete', () => {
     expect(backend.calls[0]!.prompt).toEqual(prompt);
     // The verb list in the billed prompt is this world's own, not a constant.
     expect(prompt.system).toContain(foragerAdapter.actions.map((a) => a.id).join(', '));
+  });
+
+  it('knows the shared-ground world the lab runs, and its prompt is not the plain forager one', async () => {
+    const backend = fakeBackend();
+    const input = thinkInput();
+    const groundPrompt = buildThinkPrompt(decodeThinkInputPlaces(foragerGroundEdges.codec, input), foragerGroundAdapter);
+    expect(groundPrompt).not.toEqual(promptFor(input));
+    await expect(llmComplete(limiter(), () => backend, groundPrompt, input, foragerGroundAdapter.id)).resolves.toBe('{"intent":{"kind":"Idle"}}');
+    expect(backend.calls[0]!.prompt).toEqual(groundPrompt);
+    // A plain forager prompt named as the ground world does not match what that world builds.
+    await expect(llmComplete(limiter(), () => backend, promptFor(input), input, foragerGroundAdapter.id)).rejects.toThrow('BAD_THINK_PROMPT');
+    expect(backend.calls).toHaveLength(1);
   });
 
   it('spends a token even on a refusal, so junk cannot be flooded through the validator', async () => {

@@ -18,7 +18,8 @@ import {
   riverCourse,
   RIVER_COUNT,
 } from '../../world/continent.js';
-import { foragerAdapter, foragerEdges } from './adapter.js';
+import { foragerAdapter, foragerEdges, foragerGroundAdapter, foragerGroundEdges } from './adapter.js';
+import type { ForagerEdges } from './adapter.js';
 import { CONTINENT_SCALE } from './scale.js';
 import type { ActivitySettings, Demography, Scenario, ScenarioWorld } from '../../runner/Scenario.js';
 import { ForagerNarrator } from '../../runner/society/Narration.js';
@@ -177,8 +178,8 @@ const CONTINENT_DEMOGRAPHY: Demography = {
  * kilometres east and eight hundred metres up.
  */
 export class ContinentScenario implements Scenario {
-  readonly adapter: WorldAdapter = foragerAdapter;
-  readonly edges = foragerEdges;
+  readonly adapter: WorldAdapter;
+  readonly edges: ForagerEdges;
   readonly geography: WorldGeography = continentGeography;
   readonly scale: BodyScale = CONTINENT_SCALE;
   readonly terrain: TerrainField = continentGeography;
@@ -192,7 +193,11 @@ export class ContinentScenario implements Scenario {
     private readonly seed: string,
     private readonly agentCount: number,
     activityRadius: number,
+    /** `ExperimentOptions.sharedGround`: the ground variant of the same world. */
+    sharedGround = false,
   ) {
+    this.adapter = sharedGround ? foragerGroundAdapter : foragerAdapter;
+    this.edges = sharedGround ? foragerGroundEdges : foragerEdges;
     this.activity = { tileSize: CONTINENT_TILE, radius: activityRadius };
     this.slowdown = this.solveSlowdown();
   }

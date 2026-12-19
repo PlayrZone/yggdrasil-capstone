@@ -7,7 +7,7 @@ import type { TerrainField } from '../body/PerceptionSystem.js';
 import type { WildlifeRules } from '../body/WildlifeSystem.js';
 import { WildlifeSystem, createResourceNode, spawnGahallians, TICKS_PER_SEASON } from '../body/index.js';
 import { mulberry32, hashSeed } from '../body/prng.js';
-import { foragerAdapter, foragerEdges } from '../worlds/forager/adapter.js';
+import { foragerAdapter, foragerEdges, foragerGroundAdapter, foragerGroundEdges } from '../worlds/forager/adapter.js';
 import { ContinentScenario } from '../worlds/forager/continentScenario.js';
 import { CONTINENT_TILE } from '../world/continent.js';
 import { CLASSIC_SCALE, classicGeography } from '../world/geography.js';
@@ -116,9 +116,10 @@ export function scenarioFor(options: ExperimentOptions): Scenario {
       options.seed,
       agents,
       options.activityRadius ?? CONTINENT_ACTIVITY_RADIUS,
+      options.sharedGround === true,
     );
   }
-  return new ForagerScenario(FORAGER_CONTINENT, options.seed, agents, options.activityRadius);
+  return new ForagerScenario(FORAGER_CONTINENT, options.seed, agents, options.activityRadius, options.sharedGround === true);
 }
 
 const REPRO_COOLDOWN = TICKS_PER_SEASON; // a season between births
@@ -139,8 +140,8 @@ const FORAGER_DEMOGRAPHY: Demography = {
  * migration, competition, and exploration. Nothing is labelled or social.
  */
 export class ForagerScenario implements Scenario {
-  readonly adapter = foragerAdapter;
-  readonly edges = foragerEdges;
+  readonly adapter: WorldAdapter;
+  readonly edges: WorldEdges;
   readonly geography: WorldGeography = classicGeography;
   readonly scale: BodyScale = CLASSIC_SCALE;
   readonly terrain: TerrainField = { elevationBand };
@@ -154,8 +155,12 @@ export class ForagerScenario implements Scenario {
     /** Present only so a test can prove the tiling is what it claims: a finite
      *  radius here makes this world skip dormant tiles too. Default: none. */
     activityRadius?: number,
+    /** `ExperimentOptions.sharedGround`: the ground variant of the same world. */
+    sharedGround = false,
   ) {
     this.activity = { tileSize: CONTINENT_TILE, radius: activityRadius ?? Number.POSITIVE_INFINITY };
+    this.adapter = sharedGround ? foragerGroundAdapter : foragerAdapter;
+    this.edges = sharedGround ? foragerGroundEdges : foragerEdges;
   }
 
   narrator(host: NarrationHost): NarrativeAuthor {

@@ -360,6 +360,14 @@ export interface WorldView {
   agents: ObservedAgent[];
   resources: ObservedResource[];
   structures: ObservedStructure[];
+  /** Ground that differs from how the world made it, within sight. Absent when there is none (or the world keeps no such record). */
+  ground?: ObservedGround[];
+}
+
+/** One piece of changed ground in sight: its level against the natural ground (in the world's blocks; negative = dug lower) and how far away it is. */
+export interface ObservedGround {
+  level: number;
+  distance: number;
 }
 
 export interface Goal {

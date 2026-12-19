@@ -278,5 +278,11 @@ function perceptionText(view: ThinkInput['worldView']): string {
     for (const s of view.structures) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
     parts.push('  structures: ' + [...counts].map(([k, n]) => `${n} ${k}`).join(', '));
   }
+  // Present only in a world whose ground can be changed, and only when some of it was.
+  if (view.ground && view.ground.length > 0) {
+    const lower = view.ground.filter((g) => g.level < 0).length;
+    const higher = view.ground.filter((g) => g.level > 0).length;
+    parts.push(`  changed ground: ${view.ground.length} spot(s) — ${lower} dug lower, ${higher} built higher`);
+  }
   return parts.length > 0 ? parts.join('\n') : '  (nothing of note within range)';
 }

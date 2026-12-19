@@ -23,6 +23,7 @@ import type { PersonLedgerEntry } from '../record/types.js';
 import { scenarioFor } from './Scenario.js';
 import type { BirthRecord, SettledView } from './RuntimeView.js';
 import type { WorldGeography } from '../world/geography.js';
+import type { GroundCell } from '../world/GroundLayer.js';
 import * as instrument from './instrument/index.js';
 import type {
   AgentDetail,
@@ -322,6 +323,24 @@ export class Experiment {
   /** The beings whose perception includes this person's body now, with distances (read only); see `seenBy`. */
   seenBy(personId: number): Hearer[] {
     return seenBy(this.rt, personId);
+  }
+
+  // ─── The run's ground edits (`sharedGround`; read only) ──────────────────────
+
+  /** The ground cell and block size in metres, or null when this run keeps no ground edits. */
+  get groundGrid(): { cellSize: number; blockHeight: number } | null {
+    const g = this.rt.ground;
+    return g ? { cellSize: g.cellSize, blockHeight: g.blockHeight } : null;
+  }
+
+  /** Every ground cell that differs from the natural ground now, in the order first edited (empty without shared ground). */
+  groundEdits(): GroundCell[] {
+    return this.rt.ground?.edited() ?? [];
+  }
+
+  /** The cells changed after `cursor` (0 = since the start; cells back to natural included) and the cursor to pass next time. */
+  groundChangesSince(cursor: number): { cursor: number; cells: GroundCell[] } {
+    return this.rt.ground?.changedSince(cursor) ?? { cursor: 0, cells: [] };
   }
 
   /** Every enter, leave and command of a person, in order, with ticks. */

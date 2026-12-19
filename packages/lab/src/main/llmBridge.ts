@@ -1,4 +1,4 @@
-import { buildThinkPrompt, decodeThinkInputPlaces, foragerEdges, retryPrompt } from '@yggdrasil/engine';
+import { buildThinkPrompt, decodeThinkInputPlaces, foragerEdges, foragerGroundEdges, retryPrompt } from '@yggdrasil/engine';
 import type { SpaceCodec, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import { guardLlmComplete, type Check, type PlacePredicate, type RateLimiter, type ThinkPromptShape } from './ipcGuards.js';
 
@@ -16,10 +16,15 @@ const fail = (reason: string): Check => ({ ok: false, reason });
  * whose prompt happens to match whatever text it wants billed.
  *
  * Both lab scenarios (`forager-classic`, `forager-continent`) run the forager
- * continent, so there is one entry today. A second world adds a line here and
- * cannot reach this endpoint until it does.
+ * continent: without a shared ground (`forager-continent`) or with one
+ * (`forager-continent-ground`, which adds Place and the Dig point — what the
+ * lab's own runs use). A second world adds a line here and cannot reach this
+ * endpoint until it does.
  */
-const WORLDS: ReadonlyMap<string, WorldEdges> = new Map([[foragerEdges.adapter.id, foragerEdges]]);
+const WORLDS: ReadonlyMap<string, WorldEdges> = new Map([
+  [foragerEdges.adapter.id, foragerEdges],
+  [foragerGroundEdges.adapter.id, foragerGroundEdges],
+]);
 
 /** The one place a renderer-supplied id becomes a world, or stays nothing. */
 function resolveWorld(worldId: unknown): WorldEdges | undefined {

@@ -32,7 +32,9 @@ import { COGNITION_SCHEMA_VERSION } from './types.js';
 // world-specific parts out with the rest of the instrument.
 const INTENT_YIELDS: Partial<Record<ActionId, readonly EventId[]>> = {
   Gather: ['GatherSucceeded', 'GatherFailed'],
-  Dig: ['GatherSucceeded'],
+  // `DugGround` and `PlacedBlock` happen only on a shared ground (`sharedGround`).
+  Dig: ['GatherSucceeded', 'DugGround'],
+  Place: ['PlacedBlock'],
   Eat: ['AteFood', 'BecameSick'],
   Drink: ['DrankWater'],
   Sleep: ['SleptSafely', 'SleptExposed'],
