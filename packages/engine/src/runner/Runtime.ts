@@ -146,6 +146,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
    * runner's — a world with no speech in it simply carries none.
    */
   private readonly speakAction: string | undefined;
+  /** `ExperimentOptions.conversation`: model-driven beings reply to words they hear and remember their talk in prompts. */
+  private readonly conversation: boolean;
 
   constructor(options: ExperimentOptions, scenario: Scenario) {
     const { seed, agentCount = 100, mindBackend } = options;
@@ -156,6 +158,7 @@ export class SimRuntime implements RuntimeView, SocietyHost {
     this.geography = scenario.geography;
     this.scale = scenario.scale;
     this.flags = runFlagsFrom(options);
+    this.conversation = options.conversation ?? false;
     const recording = options.recording;
     const activity = scenario.activity;
     this.tiles = Number.isFinite(activity.radius)
@@ -285,11 +288,18 @@ export class SimRuntime implements RuntimeView, SocietyHost {
         // CONSCIOUS beings (born into the existing culture) consult the LLM —
         // the rest of the civilization runs on reflex. Without an LLM backend or
         // an empty conscious set this branch is inert (pure-reflex world).
-        if (this.llm && this.scheduler && this.conscious.has(agentId) && mind.shouldThink(tick) && !this.scheduler.isPending(agentId)) {
+        // With `conversation` on, words heard since its last think also set one
+        // off (`wantsToReply`), at most once per REPLY_MIN_GAP_TICKS; either
+        // way never while one is pending.
+        if (!this.llm || !this.scheduler || !this.conscious.has(agentId) || this.scheduler.isPending(agentId)) continue;
+        const periodic = mind.shouldThink(tick);
+        const reply = !periodic && this.conversation && mind.wantsToReply(tick);
+        if (periodic || reply) {
           const snapshot = this.perception.snapshotFor(this.world, entity, tick);
           const view = this.perception.worldViewFor(this.world, entity, tick);
-          const thinkInput = enrichCulture(this, mind.buildThinkInput(snapshot, view, 'periodic'), agentId, mind, this.flags.offerMaking);
-          this.scheduler.submit(
+          const built = enrichCulture(this, mind.buildThinkInput(snapshot, view, reply ? 'conversation' : 'periodic'), agentId, mind, this.flags.offerMaking);
+          const thinkInput = this.conversation ? { ...built, ...mind.talkContext(view) } : built;
+          const submitted = this.scheduler.submit(
             agentId,
             () => this.llm!.complete(thinkInput),
             (output) => {
@@ -322,6 +332,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
               });
             },
           );
+          // Only a think that was really handed off counts (a full queue refuses it).
+          if (submitted) mind.noteModelThink(tick, reply);
         }
       }
     }
@@ -477,6 +489,11 @@ export class SimRuntime implements RuntimeView, SocietyHost {
 
   cognitionPending(): number {
     return this.scheduler?.activeCount ?? 0;
+  }
+
+  /** True while a model think for this being is queued or in flight. */
+  thinkPending(id: number): boolean {
+    return this.scheduler?.isPending(id) ?? false;
   }
 
   /**

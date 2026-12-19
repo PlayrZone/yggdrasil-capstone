@@ -5,6 +5,9 @@ import type { PlaceRef } from '../contract/space.js';
 import { OUTSIDE_SPEAKER_ID } from '../contract/types.js';
 import type {
   AgentSnapshot,
+  Conversation,
+  ConversationLine,
+  SaidToAll,
   Goal,
   HeardUtterance,
   KnowledgeRecord,
@@ -35,6 +38,44 @@ import { policyFor } from '../consciousness/policy.js';
 export const HEARD_LIMIT = 6;
 /** Heard utterances older than this many ticks (half a forager day) are left out. */
 export const HEARD_MAX_AGE_TICKS = 1200;
+/**
+ * A think set off by hearing words waits at least this many ticks after this
+ * being's previous hearing-triggered think, so two model-driven beings cannot
+ * answer each other faster than this. 30 ticks: 90 s of real time at 1×, 3 s at 30×.
+ */
+export const REPLY_MIN_GAP_TICKS = 30;
+/** At most this many others' conversations reach a think input (those spoken with most recently). */
+export const CONVERSATION_PARTNERS_MAX = 4;
+/** At most this many lines per conversation, the newest. */
+export const CONVERSATION_LINES_MAX = 6;
+/** At most this many other told things reach a think input, the newest. */
+export const TOLD_PROMPT_LIMIT = 6;
+/** At most this many of a being's own words said to no one in particular reach its think input, the newest. */
+export const SAID_TO_ALL_MAX = 4;
+
+/**
+ * Words someone else said that this being heard: a memory with a `toldBy` (set
+ * by the event pipeline for whoever hears an utterance) and words in its
+ * utterance. Not the being's own speech (no `toldBy`), and not an idea injected
+ * from outside (`toldBy` 0 — a thought, not something heard).
+ */
+function isHeardWords(m: MemoryRecord, self: number): boolean {
+  if (m.toldBy === undefined || m.toldBy === 0 || m.toldBy === self) return false;
+  return typeof m.utterance?.text === 'string' && m.utterance.text.length > 0;
+}
+
+/** A heard memory as a mind is shown it. Call only when `isHeardWords` holds. */
+function heardFrom(m: MemoryRecord, self: number): HeardUtterance {
+  const said = m.utterance!;
+  return {
+    tick: m.tick,
+    speakerId: m.toldBy!,
+    fromOutside: m.toldBy === OUTSIDE_SPEAKER_ID,
+    text: said.text!,
+    speechAct: said.speechAct,
+    addressedToYou: said.targetId === self,
+  };
+}
 
 export interface AgentMindOptions {
   /** Consciousness cadence in ticks; staggered per agent id. */
@@ -100,6 +141,11 @@ export class AgentMind {
   private readonly thinkInterval: number;
   private readonly consolidateInterval: number;
   private readonly mythBehavior: boolean;
+  /** Tick of the newest words heard from someone else (-1: none). Read only by `wantsToReply`. */
+  private lastHeardTick = -1;
+  /** Tick a model think was last handed off for this being, and the last one set off by hearing. */
+  private lastModelThinkTick = -1;
+  private lastReplyThinkTick = -Infinity;
 
   /**
    * `world` is the being's whole knowledge of what kind of place it is in, and
@@ -144,6 +190,7 @@ export class AgentMind {
   observe(record: Omit<MemoryRecord, 'id'>): MemoryRecord | undefined {
     if (!this.gate.admitMemory(this.world, record)) return undefined;
     const stored = this.memory.append(record);
+    if (isHeardWords(stored, this.agentId) && stored.tick > this.lastHeardTick) this.lastHeardTick = stored.tick;
     for (const learner of this.learners) learner.observe(stored);
     if (stored.origin === 'experience') {
       // Scalars move on first-hand interaction only; watching others is
@@ -201,6 +248,26 @@ export class AgentMind {
 
   shouldThink(tick: number): boolean {
     return (tick + this.agentId * 7) % this.thinkInterval === 0;
+  }
+
+  /** The think cadence in ticks: a model-driven being's periodic think comes once per this many. */
+  get thinkEvery(): number {
+    return this.thinkInterval;
+  }
+
+  /**
+   * True when this being heard words from someone else after its last model
+   * think was handed off, and its previous hearing-triggered think is at least
+   * `REPLY_MIN_GAP_TICKS` ago. Read only by the runtime's model-think step.
+   */
+  wantsToReply(tick: number): boolean {
+    return this.lastHeardTick > this.lastModelThinkTick && tick - this.lastReplyThinkTick >= REPLY_MIN_GAP_TICKS;
+  }
+
+  /** The runtime handed off a model think for this being at `tick` (`reply`: set off by hearing). */
+  noteModelThink(tick: number, reply: boolean): void {
+    this.lastModelThinkTick = tick;
+    if (reply) this.lastReplyThinkTick = tick;
   }
 
   shouldConsolidate(tick: number): boolean {
@@ -293,22 +360,102 @@ export class AgentMind {
    * HEARD_MAX_AGE_TICKS. Read only: nothing here touches knowledge.
    */
   private heardSince(tick: number): HeardUtterance[] {
-    const heard: HeardUtterance[] = [];
+    return this.heardMemories(tick).map((m) => heardFrom(m, this.agentId));
+  }
+
+  /** The memories `heardSince` shows, newest first. */
+  private heardMemories(tick: number): MemoryRecord[] {
+    const heard: MemoryRecord[] = [];
     for (const m of this.memory.newestSince(tick - HEARD_MAX_AGE_TICKS)) {
       if (heard.length >= HEARD_LIMIT) break;
-      const said = m.utterance;
-      if (m.toldBy === undefined || m.toldBy === 0 || m.toldBy === this.agentId) continue;
-      if (!said || typeof said.text !== 'string' || said.text.length === 0) continue;
-      heard.push({
-        tick: m.tick,
-        speakerId: m.toldBy,
-        fromOutside: m.toldBy === OUTSIDE_SPEAKER_ID,
-        text: said.text,
-        speechAct: said.speechAct,
-        addressedToYou: said.targetId === this.agentId,
-      });
+      if (isHeardWords(m, this.agentId)) heard.push(m);
     }
     return heard;
+  }
+
+  /**
+   * Every free-text thing this being was told and still remembers, newest
+   * first: what was said, by whom, when, and whether it was said to this being.
+   * Derived from its memory — not a store, and never written to `knowledge`.
+   * A structured `share-knowledge` utterance appears here too (its words), and
+   * separately reaches the knowledge store through `observe` as testimony.
+   */
+  told(): HeardUtterance[] {
+    const out: HeardUtterance[] = [];
+    const held = this.memory.all();
+    for (let i = held.length - 1; i >= 0; i--) {
+      if (isHeardWords(held[i]!, this.agentId)) out.push(heardFrom(held[i]!, this.agentId));
+    }
+    return out;
+  }
+
+  /**
+   * The talk a model-driven being's prompt carries, from its own memory
+   * whatever its age:
+   *  - `conversations`: for each one it perceives now (`worldView.agents`),
+   *    the words that one said that it heard, and its own words addressed to
+   *    that one, oldest first — at most `CONVERSATION_LINES_MAX` lines each, for
+   *    the `CONVERSATION_PARTNERS_MAX` spoken with most recently. Its own words
+   *    said to no one in particular are not attributed to anyone, so not here.
+   *  - `saidToAll`: those words — its own utterances with no `targetId` —
+   *    newest first, at most `SAID_TO_ALL_MAX`.
+   *  - `toldUnchecked`: other things it was told (`told()`), newest first, that
+   *    neither `heard` nor `conversations` already shows; at most `TOLD_PROMPT_LIMIT`.
+   * Keys are absent when empty, so a being that heard nothing and said nothing
+   * gets an input — and a prompt — exactly as before.
+   */
+  talkContext(worldView: WorldView): Pick<ThinkInput, 'conversations' | 'saidToAll' | 'toldUnchecked'> {
+    const self = this.agentId;
+    const near = new Set<number>();
+    for (const a of worldView.agents) if (a.id !== self) near.add(a.id);
+    const held = this.memory.all();
+    const byPartner = new Map<number, { memoryId: number; line: ConversationLine }[]>();
+    for (const m of held) {
+      const said = m.utterance;
+      if (!said || typeof said.text !== 'string' || said.text.length === 0) continue;
+      let partner: number | undefined;
+      let byYou = false;
+      if (isHeardWords(m, self)) {
+        partner = m.toldBy;
+      } else if (m.toldBy === undefined && m.origin === 'experience' && said.targetId !== undefined) {
+        // Its own words: the speaker's memory of its utterance has no `toldBy`.
+        partner = said.targetId;
+        byYou = true;
+      }
+      if (partner === undefined || !near.has(partner)) continue;
+      const lines = byPartner.get(partner) ?? [];
+      lines.push({ memoryId: m.id, line: { tick: m.tick, byYou, toId: said.targetId ?? null, speechAct: said.speechAct, text: said.text } });
+      byPartner.set(partner, lines);
+    }
+    const newest = (lines: { line: ConversationLine }[]): number => lines[lines.length - 1]!.line.tick;
+    const partners = [...byPartner.entries()]
+      .sort((x, y) => newest(y[1]) - newest(x[1]) || x[0] - y[0])
+      .slice(0, CONVERSATION_PARTNERS_MAX);
+    const shown = new Set<number>(this.heardMemories(worldView.tick).map((m) => m.id));
+    const conversations: Conversation[] = partners.map(([withId, lines]) => {
+      const kept = lines.slice(-CONVERSATION_LINES_MAX);
+      for (const k of kept) shown.add(k.memoryId);
+      return { withId, lines: kept.map((k) => k.line) };
+    });
+    const toldUnchecked: HeardUtterance[] = [];
+    for (let i = held.length - 1; i >= 0 && toldUnchecked.length < TOLD_PROMPT_LIMIT; i--) {
+      const m = held[i]!;
+      if (isHeardWords(m, self) && !shown.has(m.id)) toldUnchecked.push(heardFrom(m, self));
+    }
+    // Its own memory of its own utterance has no `toldBy` (see `isHeardWords`).
+    const saidToAll: SaidToAll[] = [];
+    for (let i = held.length - 1; i >= 0 && saidToAll.length < SAID_TO_ALL_MAX; i--) {
+      const m = held[i]!;
+      const said = m.utterance;
+      if (!said || m.toldBy !== undefined || m.origin !== 'experience' || said.targetId !== undefined) continue;
+      if (typeof said.text !== 'string' || said.text.length === 0) continue;
+      saidToAll.push({ tick: m.tick, speechAct: said.speechAct, text: said.text });
+    }
+    return {
+      ...(conversations.length ? { conversations } : {}),
+      ...(saidToAll.length ? { saidToAll } : {}),
+      ...(toldUnchecked.length ? { toldUnchecked } : {}),
+    };
   }
 
   think(snapshot: AgentSnapshot, worldView: WorldView, trigger: ThinkTrigger): MindOutput {

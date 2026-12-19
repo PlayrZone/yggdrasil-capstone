@@ -244,6 +244,16 @@ export class Experiment {
     return this.rt.cognitionPending();
   }
 
+  /** True while a model think for this being is queued or in flight (one at most per being). */
+  thinkPending(id: number): boolean {
+    return this.rt.thinkPending(id);
+  }
+
+  /** A being's think cadence in ticks (a model-driven being's periodic think), or null without a mind. */
+  thinkEvery(id: number): number | null {
+    return this.rt.minds.get(id)?.thinkEvery ?? null;
+  }
+
   settleCognition(timeoutMs = 10_000): Promise<boolean> {
     return this.rt.settleCognition(timeoutMs);
   }

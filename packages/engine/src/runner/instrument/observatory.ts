@@ -1,7 +1,7 @@
 import type { Animal } from '../../body/WildlifeSystem.js';
 import type { ResourceNode } from '../../body/ResourceNodeSystem.js';
 import type { Structure } from '../../body/PerceptionSystem.js';
-import type { KinTie, KnownStory, SimEvent } from '../../contract/types.js';
+import type { HeardUtterance, KinTie, KnownStory, SimEvent } from '../../contract/types.js';
 import type { ObjectKind } from '../../worlds/forager/types.js';
 import { classifyFromCounts } from '../../analysis/archetype.js';
 import type { Archetype, ArchetypeResult } from '../../analysis/archetype.js';
@@ -9,6 +9,9 @@ import type { AgentKnowledge } from '../../analysis/diffusion.js';
 import type { Region } from '../../world/regions.js';
 import { kinOf } from '../kinship.js';
 import type { RuntimeView } from '../RuntimeView.js';
+
+/** The inspector lists at most this many remembered told things, newest first. */
+const TOLD_DETAIL_LIMIT = 30;
 
 export interface AgentInfo {
   id: number;
@@ -107,7 +110,12 @@ export interface AgentDetail {
   needs: Record<string, number>;
   traits: Record<string, number>;
   inventory: Record<string, number>;
-  knowledge: { statement: string; confidence: number; status: string }[];
+  /** Held beliefs; `origin` 'testimony' marks one first taken in from a structured telling. */
+  knowledge: { statement: string; confidence: number; status: string; origin: string }[];
+  /** Every belief taken in from a structured telling (`share-knowledge`), held or still a hypothesis, with who told it. */
+  testimony: { statement: string; confidence: number; status: string; from: number | null }[];
+  /** Free-text words it was told and still remembers (`AgentMind.told`), newest first. Never knowledge. */
+  told: HeardUtterance[];
 }
 
 /** Full inspector view of one agent (click-to-select in the lab). */
@@ -129,8 +137,16 @@ export function agentDetail(view: RuntimeView, id: number): AgentDetail | null {
     traits: { ...body.traits } as Record<string, number>,
     inventory: { ...body.inventory } as Record<string, number>,
     knowledge: mind
-      ? mind.knowledge.held().slice(0, 30).map((k) => ({ statement: k.statement, confidence: k.confidence, status: k.status }))
+      ? mind.knowledge.held().slice(0, 30).map((k) => ({ statement: k.statement, confidence: k.confidence, status: k.status, origin: k.origin }))
       : [],
+    testimony: mind
+      ? mind.knowledge
+          .all()
+          .filter((k) => k.origin === 'testimony')
+          .slice(0, 30)
+          .map((k) => ({ statement: k.statement, confidence: k.confidence, status: k.status, from: k.testimonyFrom ?? null }))
+      : [],
+    told: mind ? mind.told().slice(0, TOLD_DETAIL_LIMIT) : [],
   };
 }
 

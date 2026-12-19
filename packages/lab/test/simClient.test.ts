@@ -31,7 +31,7 @@ function stats(day: number): StatsMessage {
   return {
     kind: 'stats', tick: day * 2400, day, alive: 10, total: 10, knowledge: 0, exchanges: 0, conflicts: 0,
     sickness: 0, shares: 0, seedPlants: 0, sprouts: 0, builds: 0, backend: 'reflex', deaths: 0, pending: 0,
-    requestedMult: 2400, achievedMult: 2400, ticksDropped: 0, newFeed: [],
+    requestedMult: 2400, achievedMult: 2400, ticksDropped: 0, newFeed: [], minds: [],
   };
 }
 

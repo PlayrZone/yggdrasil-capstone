@@ -7,6 +7,7 @@ import {
   TICKS_PER_YEAR,
   encodeThinkInputPlaces,
   foragerGroundEdges,
+  parseMindOutput,
 } from '@yggdrasil/engine';
 import type { IMindBackend, IntentKind, SimEvent, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import {
@@ -34,11 +35,13 @@ import {
   STAGE_CHILD,
   STAGE_ELDER,
   wildlifeCapacity,
+  type AgentDetail,
   type DeathMark,
   type FeedItem,
   type FrameArrays,
   type GroundCellWire,
   type InventoryUpdate,
+  type MindRow,
   type NameUpdate,
   type NodeStockUpdate,
   type PersonEvent,
@@ -236,6 +239,9 @@ function personPhrase(e: SimEvent): string {
   return eventPhrase(e.type, e.payload);
 }
 
+/** Unsaid model-written lines kept per being for `takeWords` (a plan that was replaced never says its lines). */
+const MODEL_WORDS_KEPT = 32;
+
 /**
  * The renderer-side mind backend, moved into the worker. It is pure transport:
  * a conscious being's situation goes out as an `llm-request`, the UI thread
@@ -245,7 +251,9 @@ function personPhrase(e: SimEvent): string {
  */
 export class ProxyMindBackend implements IMindBackend {
   private seq = 0;
-  private readonly pending = new Map<number, { resolve: (text: string) => void; reject: (e: Error) => void }>();
+  private readonly pending = new Map<number, { being: number; resolve: (text: string) => void; reject: (e: Error) => void }>();
+  /** Per being, words its model wrote that it has not yet said, oldest first (at most MODEL_WORDS_KEPT). */
+  private readonly modelWords = new Map<number, string[]>();
 
   constructor(
     readonly modelId: string,
@@ -254,7 +262,24 @@ export class ProxyMindBackend implements IMindBackend {
      *  ITS EDGES, not just its tables: writing the places out is the codec's,
      *  and since round 4 a codec is handed over rather than looked up. */
     private readonly world: WorldEdges,
+    /** The run's seed, carried to main's call log. */
+    private readonly seed = '',
   ) {}
+
+  /**
+   * Whether this being saying `text` now is saying words its language model
+   * wrote — an utterance of one of its replies that parsed, read exactly as the
+   * engine reads it, and not yet said. Asked once per utterance, as it is
+   * spoken: a match is used up, so a model's line marks one utterance and a
+   * later built-in line with the same words is not taken for it.
+   */
+  takeWords(being: number, text: string): boolean {
+    const words = this.modelWords.get(being);
+    const at = words ? words.indexOf(text) : -1;
+    if (at < 0) return false;
+    words!.splice(at, 1);
+    return true;
+  }
 
   /**
    * Both halves go on the wire: the exact messages the engine composed, and the
@@ -275,8 +300,9 @@ export class ProxyMindBackend implements IMindBackend {
     const reqId = ++this.seq;
     const sent = encodeThinkInputPlaces(this.world.codec, input);
     return new Promise<string>((resolve, reject) => {
-      this.pending.set(reqId, { resolve, reject });
-      this.port.post({ kind: 'llm-request', reqId, prompt, input: sent, worldId: this.world.adapter.id });
+      // A malformed input still goes out (main refuses it, naming the field), so the being is read defensively.
+      this.pending.set(reqId, { being: (input as Partial<ThinkInput>).snapshot?.id ?? -1, resolve, reject });
+      this.port.post({ kind: 'llm-request', reqId, prompt, input: sent, worldId: this.world.adapter.id, seed: this.seed });
     });
   }
 
@@ -284,8 +310,19 @@ export class ProxyMindBackend implements IMindBackend {
     const waiter = this.pending.get(reqId);
     if (!waiter) return; // a reply for a disposed world
     this.pending.delete(reqId);
-    if (error !== undefined) waiter.reject(new Error(error));
-    else waiter.resolve(text ?? '');
+    if (error !== undefined) {
+      waiter.reject(new Error(error));
+      return;
+    }
+    const raw = text ?? '';
+    try {
+      const said = parseMindOutput(raw, this.world.adapter).utterances;
+      const words = (this.modelWords.get(waiter.being) ?? []).concat(said.flatMap((u) => (typeof u.text === 'string' && u.text.length > 0 ? [u.text] : [])));
+      this.modelWords.set(waiter.being, words.slice(-MODEL_WORDS_KEPT));
+    } catch {
+      // Not a reply the engine will accept; the engine says so and falls back.
+    }
+    waiter.resolve(raw);
   }
 
   /** Fail everything in flight — the world they were thinking for is gone. */
@@ -374,6 +411,10 @@ export class SimHost {
   private inventoryQueue: InventoryUpdate[] = [];
   private deathQueue: DeathMark[] = [];
   private speechQueue: SpeechEvent[] = [];
+  /** Every body the person has had in this run (a new one on each Enter), so their words are never shown as a being's. */
+  private readonly personBodies = new Set<number>();
+  /** Utterances that were words a language model wrote, marked as they were spoken. */
+  private modelSpoken = new WeakSet<SimEvent>();
   /** The person's body in the run (an entity id), or null; and where it was at the last two captures, for interpolation. */
   private personId: number | null = null;
   private personAt = { x: 0, y: 0, px: 0, py: 0 };
@@ -493,6 +534,9 @@ export class SimHost {
       case 'llm-result':
         this.backend?.settle(cmd.reqId, cmd.text, cmd.error);
         break;
+      case 'mind':
+        this.mindCommand(cmd.id);
+        break;
       case 'dispose':
         this.dispose();
         break;
@@ -572,11 +616,15 @@ export class SimHost {
     // and the lab's runs share one ground, so the forager-with-ground adapter is
     // the one the engine will compose prompts from. When the lab offers a second
     // world this must come from that run's own scenario.
-    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerGroundEdges) : null;
+    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerGroundEdges, seed) : null;
     const exp = new Experiment({
       seed,
       agentCount: population,
       sharedGround: true,
+      // A model-driven being thinks again when it hears words, and its prompt
+      // carries its conversations and what it was told (engine `conversation`).
+      // Reflex beings are untouched by it.
+      conversation: true,
       ...(groundBlockM !== null ? { groundCellSize: groundBlockM, groundBlockHeight: groundBlockM } : {}),
       ...(this.backend ? { mindBackend: this.backend } : {}),
     });
@@ -584,7 +632,10 @@ export class SimHost {
     // Utterances are taken as they happen: who heard one is a question about
     // where everyone stood at that moment, which a later scan cannot answer.
     exp.bus.on((e) => {
-      if (e.type === 'UtteranceSpoken') this.queueSpeech(exp, e);
+      if (e.type === 'UtteranceSpoken') {
+        this.classifySpeech(exp, e);
+        this.queueSpeech(exp, e);
+      }
       const pid = this.personId;
       if (pid !== null && (e.actorId === pid || e.targetIds.includes(pid))) this.queuePersonEvent(exp, e, pid);
     });
@@ -635,6 +686,8 @@ export class SimHost {
     this.inventoryQueue = [];
     this.deathQueue = [];
     this.speechQueue = [];
+    this.modelSpoken = new WeakSet();
+    this.personBodies.clear();
     this.personId = null;
     this.personEventQueue = [];
     this.sentStock.clear();
@@ -788,6 +841,7 @@ export class SimHost {
       if (id !== null) {
         const at = exp.world.getEntity(id)!.components['Transform2D'] as { x: number; y: number };
         this.personId = id;
+        this.personBodies.add(id);
         this.personAt = { x: at.x, y: at.y, px: at.x, py: at.y };
       }
       answer = id !== null ? { accepted: true } : { accepted: false, reason: this.personId !== null ? 'already-in-the-world' : 'cannot-stand-there' };
@@ -807,6 +861,56 @@ export class SimHost {
       this.scanStocks();
       this.emitFrame(this.now());
     }
+  }
+
+  /**
+   * A language model plans for this being from now on. Refused when the run was
+   * built without a model (no key), for the person's body, and for a being that
+   * is not alive. There is no way back within a run: the engine has none.
+   */
+  private mindCommand(id: number): void {
+    const exp = this.exp;
+    let answer: { accepted: boolean; reason?: string };
+    if (!exp) answer = { accepted: false, reason: 'no-world' };
+    else if (!this.backend) answer = { accepted: false, reason: 'no-model-in-this-run' };
+    else if (exp.people.has(id)) answer = { accepted: false, reason: 'that-is-your-body' };
+    else if (exp.conscious.has(id)) answer = { accepted: false, reason: 'already-model-driven' };
+    else answer = exp.makeConscious(id) ? { accepted: true } : { accepted: false, reason: 'not-alive' };
+    this.port.post({ kind: 'mind-answer', id, ...answer });
+    if (answer.accepted) this.emitStats();
+  }
+
+  /** Every living being's mind (the person's body has none of its own). */
+  private mindRows(exp: Experiment): MindRow[] {
+    const rows: MindRow[] = [];
+    for (const id of exp.agentIds) {
+      if (exp.people.has(id) || !exp.agentBody(id)?.alive) continue;
+      const model = exp.conscious.has(id);
+      rows.push({
+        id,
+        model,
+        thinkEvery: exp.thinkEvery(id) ?? 0,
+        thinking: model && exp.thinkPending(id),
+        thought: model ? (exp.lastThought.get(id) ?? null) : null,
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * Decide, as it is spoken, whether an utterance is words the speaker's
+   * language model wrote; the feed and the frame both read the answer later.
+   */
+  private classifySpeech(exp: Experiment, e: SimEvent): void {
+    const text = (e.payload['utterance'] as { text?: unknown } | undefined)?.text;
+    if (typeof text === 'string' && this.backend && exp.conscious.has(e.actorId) && this.backend.takeWords(e.actorId, text)) {
+      this.modelSpoken.add(e);
+    }
+  }
+
+  /** Whether a being's utterance was words its language model wrote (`classifySpeech`). */
+  private byModel(e: SimEvent): boolean {
+    return this.modelSpoken.has(e);
   }
 
   /** One event by or aimed at the person's body, in words, for the frame. */
@@ -1029,6 +1133,7 @@ export class SimHost {
       achievedMult: Math.round(this.achievedMult * 10) / 10,
       ticksDropped: this.ticksDropped,
       newFeed,
+      minds: this.mindRows(exp),
     });
   }
 
@@ -1069,6 +1174,7 @@ export class SimHost {
     const addressed = e.targetIds.length > 0 ? this.tracks.get(e.targetIds[0]!) : undefined;
     const utt = e.payload['utterance'] as { speechAct?: string; text?: string } | undefined;
     const hearers = exp.hearersOf(e).sort((a, b) => a.distance - b.distance || a.id - b.id);
+    const text = typeof utt?.text === 'string' && utt.text.length > 0 ? utt.text : undefined;
     this.speechQueue.push({
       id: e.actorId,
       ...(exp.people.has(e.actorId) ? { byPersonBody: true as const } : {}),
@@ -1078,7 +1184,8 @@ export class SimHost {
       tick: e.tick,
       speaker: e.actorId === OUTSIDE_SPEAKER_ID ? 'person' : e.actorId,
       speechAct: utt?.speechAct ?? 'unknown',
-      text: typeof utt?.text === 'string' && utt.text.length > 0 ? utt.text : null,
+      text: text ?? null,
+      ...(this.byModel(e) ? { byModel: true as const } : {}),
       hearers: hearers.slice(0, SPEECH_HEARERS_CAP).map((h) => ({
         id: h.id,
         distance: Math.round(h.distance * 10) / 10,
@@ -1094,10 +1201,19 @@ export class SimHost {
     const utt = e.payload['utterance'] as { text?: string } | undefined;
     if (e.type === 'UtteranceSpoken' && utt?.text) {
       const who = e.actorId === OUTSIDE_SPEAKER_ID ? 'you (outside the run)' : exp.people.has(e.actorId) ? YOUR_BODY : exp.nameOf(e.actorId);
-      return { seq, day, kind: 'speech', who, whoId: e.actorId, text: utt.text };
+      const byPerson = e.actorId === OUTSIDE_SPEAKER_ID || exp.people.has(e.actorId);
+      const source = byPerson ? {} : { source: this.byModel(e) ? ('model' as const) : ('policy' as const) };
+      return { seq, day, kind: 'speech', who, whoId: e.actorId, text: utt.text, ...source };
     }
     const who = exp.people.has(e.actorId) ? YOUR_BODY : exp.nameOf(e.actorId);
     return { seq, day, kind: 'event', who, whoId: e.actorId, text: eventPhrase(e.type, e.payload) };
+  }
+
+  /** The engine's detail, with the person's body's words marked as theirs (`AgentDetail.told`). */
+  private detailOf(exp: Experiment, id: number): AgentDetail | null {
+    const d = exp.agentDetail(id);
+    if (!d) return null;
+    return { ...d, told: d.told.map((t) => (this.personBodies.has(t.speakerId) ? { ...t, byYourBody: true as const } : t)) };
   }
 
   private emitDetail(): void {
@@ -1105,7 +1221,7 @@ export class SimHost {
     if (!exp) return;
     this.lastDetail = this.now();
     const id = this.selectedId;
-    this.port.post({ kind: 'detail', id: id ?? -1, detail: id === null ? null : exp.agentDetail(id) });
+    this.port.post({ kind: 'detail', id: id ?? -1, detail: id === null ? null : this.detailOf(exp, id) });
   }
 
   /**
@@ -1156,7 +1272,7 @@ export class SimHost {
     }
     switch (request.name) {
       case 'detail':
-        this.port.post({ kind: 'query-result', reqId, name: 'detail', result: exp.agentDetail(request.id) });
+        this.port.post({ kind: 'query-result', reqId, name: 'detail', result: this.detailOf(exp, request.id) });
         break;
       case 'ties':
         this.port.post({ kind: 'query-result', reqId, name: 'ties', result: this.ties(exp, request.id) });

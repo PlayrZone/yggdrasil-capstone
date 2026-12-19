@@ -33,7 +33,7 @@ import type {
   SocietyReport,
 } from '@yggdrasil/engine';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /**
  * What a being is DOING — the activity axis. Drawn as a shape (a glyph over the
@@ -96,8 +96,16 @@ export function goalWord(code: number): string | null {
   return GOAL_WORDS[code] ?? null;
 }
 
-/** The inspector's view of one being — the engine's own shape, not a copy. */
-export type AgentDetail = NonNullable<ReturnType<Experiment['agentDetail']>>;
+type EngineAgentDetail = NonNullable<ReturnType<Experiment['agentDetail']>>;
+
+/**
+ * The inspector's view of one being — the engine's own shape, with one mark
+ * added: a told thing whose speaker was the person's body in this run carries
+ * `byYourBody`, so it is shown as the person's words and not a being's.
+ */
+export type AgentDetail = Omit<EngineAgentDetail, 'told'> & {
+  told: (EngineAgentDetail['told'][number] & { byYourBody?: true })[];
+};
 
 export interface AnalysisSnapshot {
   diffusion: BeliefCluster[];
@@ -126,6 +134,26 @@ export interface FeedItem {
    */
   whoId: number;
   text: string;
+  /**
+   * Speech by a being only (absent for the person): `model` when a language
+   * model wrote the words for it (`SpeechEvent.byModel`), `policy` when they
+   * are the built-in policy's line.
+   */
+  source?: 'model' | 'policy';
+}
+
+/**
+ * One living being's mind, as the stats carry it: whether a language model
+ * plans for it, its think cadence in run ticks (one model call per this many,
+ * per think), whether a model think is pending now, and the last thought its
+ * model wrote (null: none yet, or a built-in-policy being).
+ */
+export interface MindRow {
+  id: number;
+  model: boolean;
+  thinkEvery: number;
+  thinking: boolean;
+  thought: string | null;
 }
 
 export interface StructureUpdate {
@@ -194,6 +222,13 @@ export interface SpeechEvent {
   speechAct: string;
   /** The words, or null when the utterance carried none. */
   text: string | null;
+  /**
+   * Present when a language model wrote these words for this being: they match
+   * an utterance in its model's last accepted reply, parsed exactly as the
+   * engine parses it. Absent: the built-in policy's line (a model-driven being
+   * also speaks those, between model thinks and when a call fails), or the person.
+   */
+  byModel?: true;
   hearers: SpeechHearer[];
   hearersTotal: number;
 }
@@ -430,6 +465,8 @@ export type SimCommand =
   | { kind: 'leave' }
   /** One act for the person's body, replacing what it was doing. */
   | { kind: 'person'; intent: PersonIntentWire }
+  /** A language model plans for this being from now on (`Experiment.makeConscious`; there is no way back within a run). */
+  | { kind: 'mind'; id: number }
   | { kind: 'query'; reqId: number; request: QueryRequest }
   /** Frame rendered — the buffers come home for reuse. */
   | { kind: 'ack'; arrays: FrameArrays }
@@ -537,6 +574,8 @@ export interface StatsMessage {
   ticksDropped: number;
   /** Events since the last stats message, oldest first. */
   newFeed: FeedItem[];
+  /** Every living being's mind, by id. */
+  minds: MindRow[];
 }
 
 export type SimMessage =
@@ -547,6 +586,8 @@ export type SimMessage =
   | { kind: 'detail'; id: number; detail: AgentDetail | null }
   /** The run's answer to enter / leave / an act: whether it was accepted, and why not. */
   | { kind: 'person-answer'; command: string; accepted: boolean; reason?: string }
+  /** The run's answer to switching a being to a language model. */
+  | { kind: 'mind-answer'; id: number; accepted: boolean; reason?: string }
   | { [K in keyof QueryResults]: { kind: 'query-result'; reqId: number; name: K; result: QueryResults[K] } }[keyof QueryResults]
   /** A query that can never be answered — the asker must not wait forever. */
   | { kind: 'query-failed'; reqId: number; message: string }
@@ -558,5 +599,5 @@ export type SimMessage =
    * prompt's verb list is now that world's (engine W1-B3) and main cannot
    * rebuild it to check without knowing which world it was.
    */
-  | { kind: 'llm-request'; reqId: number; prompt: unknown; input: unknown; worldId: string }
+  | { kind: 'llm-request'; reqId: number; prompt: unknown; input: unknown; worldId: string; /** The run's seed, for main's call log. */ seed: string }
   | { kind: 'error'; message: string };

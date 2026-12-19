@@ -166,6 +166,9 @@ export type {
   ThinkInput,
   MindOutput,
   HeardUtterance,
+  Conversation,
+  ConversationLine,
+  SaidToAll,
 } from './contract/types.js';
 export { OUTSIDE_SPEAKER_ID } from './contract/types.js';
 
@@ -580,7 +583,16 @@ export type {
   SentPrompt,
 } from './eval/index.js';
 
-export { AgentMind, HEARD_LIMIT, HEARD_MAX_AGE_TICKS } from './agent/AgentMind.js';
+export {
+  AgentMind,
+  CONVERSATION_LINES_MAX,
+  CONVERSATION_PARTNERS_MAX,
+  HEARD_LIMIT,
+  HEARD_MAX_AGE_TICKS,
+  REPLY_MIN_GAP_TICKS,
+  TOLD_PROMPT_LIMIT,
+  SAID_TO_ALL_MAX,
+} from './agent/AgentMind.js';
 export type { AgentMindOptions } from './agent/AgentMind.js';
 
 export { classifyRuleTruth } from './analysis/groundTruth.js';

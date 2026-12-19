@@ -24,6 +24,7 @@ import type { RosterRow } from './roster.js';
 import { cycleCandidate, type PickCandidate } from './crowd.js';
 import { isSpecimenId } from './legibility.js';
 import { RUN_GROUND_BLOCK_M, VoxelWorldTab } from './voxel/VoxelWorldTab.js';
+import { BeliefLists, ModelCallsStatus, useModelCalls } from './MindViews.js';
 
 type Tab = 'world' | 'voxel' | 'activity' | 'analysis' | 'society' | 'culture' | 'reports';
 
@@ -162,7 +163,9 @@ function SpeedLabel({ client, preset, running }: { client: SimClient; preset: Sp
 const LiveStats = React.memo(function LiveStats({ client }: { client: SimClient }): React.ReactElement | null {
   const [stats, setStats] = useState<StatsMessage | null>(null);
   useEffect(() => client.onStats(setStats), [client]);
+  const calls = useModelCalls(client);
   if (!stats) return null;
+  const modelDriven = stats.minds.filter((m) => m.model).length;
   return (
     <section className="stats">
       <div className="big">
@@ -170,7 +173,8 @@ const LiveStats = React.memo(function LiveStats({ client }: { client: SimClient 
         <div><b>Day {stats.day}</b><span>{stats.pending > 0 ? `${stats.pending} thinking` : 'reflex idle'}</span></div>
         <div><b>{stats.knowledge}</b><span>knowledge</span></div>
       </div>
-      <div className="mind">mind: {stats.backend}</div>
+      <div className="mind">mind: {stats.backend}{modelDriven > 0 && ` · ${modelDriven} being${modelDriven === 1 ? '' : 's'} on the language model`}</div>
+      <ModelCallsStatus report={calls} nameOf={(id) => displayName(id, undefined).text} />
       <table><tbody>
         <tr><td>Exchanges</td><td>{stats.exchanges}</td><td>Conflicts</td><td>{stats.conflicts}</td></tr>
         <tr><td>Sickness</td><td>{stats.sickness}</td><td>Shares</td><td>{stats.shares}</td></tr>
@@ -193,6 +197,13 @@ const LiveStats = React.memo(function LiveStats({ client }: { client: SimClient 
  * down. That is a pre-existing fault — HEAD reproduces it on a tab switch after
  * ~10 s of running — not something the worker introduced.
  */
+/** Who wrote a spoken line: a language model, or the built-in policy (whose lines are fixed phrases and templates). */
+function speechSource(e: FeedItem): React.ReactNode {
+  if (e.source === 'model') return <em className="src"> · written by its language model</em>;
+  if (e.source === 'policy') return <em className="src"> · built-in policy line, not a model&apos;s</em>;
+  return null; // the person's own words
+}
+
 const LiveFeed = React.memo(function LiveFeed({ client }: { client: SimClient }): React.ReactElement | null {
   const [feed, setFeed] = useState<FeedItem[]>([]);
   useEffect(() => client.onWorld(() => setFeed([])), [client]); // a new world starts a new log
@@ -221,7 +232,7 @@ const LiveFeed = React.memo(function LiveFeed({ client }: { client: SimClient })
             <li key={e.seq} className={e.kind}>
               <span className="t">d{e.day}</span>{' '}
               {e.kind === 'speech'
-                ? <span key="speech"><b>{who}</b>: “{e.text}”</span>
+                ? <span key="speech"><b>{who}</b>: “{e.text}”{speechSource(e)}</span>
                 : <span key="event" className="ev">{who} · {e.text}</span>}
             </li>
           );
@@ -323,13 +334,7 @@ const Inspector = React.memo(function Inspector(
         ))}
       </div>
       <div className="iknow">
-        <label>What {name.text} has learned ({detail.knowledge.length})</label>
-        <ul>
-          {detail.knowledge.slice(0, 12).map((k, i) => (
-            <li key={i}>{k.statement} <em>{Math.round(k.confidence * 100)}%</em></li>
-          ))}
-          {detail.knowledge.length === 0 && <li className="empty">nothing learned yet</li>}
-        </ul>
+        <BeliefLists detail={detail} nameOf={(id) => displayName(id, undefined).text} />
       </div>
     </div>
   );
@@ -354,6 +359,7 @@ export function App(): React.ReactElement {
   const [version, setVersion] = useState('');
   const [updateMsg, setUpdateMsg] = useState('');
   const [llm, setLlm] = useState<{ hasKey: boolean; model: string }>({ hasKey: false, model: '' });
+  const modelCalls = useModelCalls(client);
   const [keyInput, setKeyInput] = useState('');
   const [selected, setSelected] = useState<{ id: number; name: string } | null>(null);
   const [notDrawn, setNotDrawn] = useState({ beings: 0, wildlife: 0 });
@@ -896,6 +902,7 @@ export function App(): React.ReactElement {
           <span>⚠ LLM minds need a Fireworks API key — this is the consciousness the lab trains.</span>
           <input type="password" value={keyInput} placeholder="fw_…" onChange={(e) => setKeyInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveKey()} />
           <button className="go" onClick={saveKey}>Save key</button>
+          <ModelCallsStatus report={modelCalls} nameOf={(id) => displayName(id, undefined).text} />
         </div>
       )}
 
@@ -993,7 +1000,7 @@ export function App(): React.ReactElement {
         />
         </div>
 
-        <VoxelWorldTab client={client} active={tab === 'voxel'} running={running} />
+        <VoxelWorldTab client={client} active={tab === 'voxel'} running={running} hasKey={llm.hasKey} />
 
         <aside className="panel">
           <section className="controls">

@@ -663,3 +663,33 @@ describe('RateLimiter', () => {
     }
   });
 });
+
+describe('validateThinkInput — the talk a model-driven being carries (engine `conversation`)', () => {
+  const line = { tick: 10, byYou: false, toId: 12, speechAct: 'inform', text: 'water is east' };
+  const told = { tick: 9, speakerId: 4, fromOutside: false, text: 'wolves sleep by day', speechAct: 'inform', addressedToYou: false };
+
+  it('takes well-formed conversations and told things', () => {
+    expect(validateThinkInput(thinkInput({ conversations: [{ withId: 4, lines: [line, { ...line, byYou: true, toId: null }] }], toldUnchecked: [told] }))).toEqual({ ok: true });
+    expect(validateThinkInput(thinkInput({ saidToAll: [{ tick: 12, speechAct: 'inform', text: 'the bush is full' }] }))).toEqual({ ok: true });
+  });
+
+  it.each([
+    ['conversations not an array', { conversations: 'x' }],
+    ['a conversation without withId', { conversations: [{ lines: [line] }] }],
+    ['lines not an array', { conversations: [{ withId: 4, lines: {} }] }],
+    ['a line with no byYou', { conversations: [{ withId: 4, lines: [{ ...line, byYou: 'no' }] }] }],
+    ['a line with an over-long text', { conversations: [{ withId: 4, lines: [{ ...line, text: 'x'.repeat(THINK_LIMITS.string + 1) }] }] }],
+    ['a line with a bad toId', { conversations: [{ withId: 4, lines: [{ ...line, toId: 'everyone' }] }] }],
+    ['too many conversations', { conversations: Array.from({ length: THINK_LIMITS.conversations + 1 }, (_, i) => ({ withId: i, lines: [] })) }],
+    ['told not an array', { toldUnchecked: 5 }],
+    ['a told thing with no speaker', { toldUnchecked: [{ ...told, speakerId: undefined }] }],
+    ['too many told things', { toldUnchecked: Array.from({ length: THINK_LIMITS.toldUnchecked + 1 }, () => told) }],
+    ['saidToAll not an array', { saidToAll: { tick: 1 } }],
+    ['a saidToAll entry with no text', { saidToAll: [{ tick: 5, speechAct: 'inform' }] }],
+    ['a saidToAll entry with a non-finite tick', { saidToAll: [{ tick: 'later', speechAct: 'inform', text: 'hi' }] }],
+    ['a saidToAll entry that is not an object', { saidToAll: ['hi'] }],
+    ['too many saidToAll entries', { saidToAll: Array.from({ length: THINK_LIMITS.saidToAll + 1 }, () => ({ tick: 1, speechAct: 'inform', text: 'hi' })) }],
+  ])('refuses %s', (_label, over) => {
+    expect(validateThinkInput(thinkInput(over)).ok).toBe(false);
+  });
+});

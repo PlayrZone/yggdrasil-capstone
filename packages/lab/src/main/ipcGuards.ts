@@ -39,6 +39,13 @@ export const THINK_LIMITS = {
   kin: 512,
   social: 1024,
   tragedyPlaces: 64,
+  /** Conversation partners, and lines per conversation (the engine sends at most 4 and 6). */
+  conversations: 64,
+  conversationLines: 256,
+  /** Other told things (the engine sends at most 6). */
+  toldUnchecked: 256,
+  /** The being's own words said to no one in particular (the engine sends at most 4). */
+  saidToAll: 256,
   string: 16384,
 } as const;
 
@@ -366,6 +373,43 @@ function readThinkInput(input: unknown, isPlace?: PlacePredicate): Check {
     if (input[key] === undefined) continue;
     const c = boundedArray(input[key], max, key);
     if (!c.ok) return c;
+  }
+  // Talk the engine adds for a model-driven being (`conversation` runs). It is
+  // rendered into the billed prompt, so its shape is checked like the rest.
+  const conversations = input['conversations'];
+  if (conversations !== undefined) {
+    const c = boundedArray(conversations, THINK_LIMITS.conversations, 'conversations');
+    if (!c.ok) return c;
+    for (const conv of conversations as unknown[]) {
+      if (!isPlainObject(conv) || !finite(conv['withId'])) return fail('conversations entry must be an object with a finite withId');
+      const lines = boundedArray(conv['lines'], THINK_LIMITS.conversationLines, 'conversations.lines');
+      if (!lines.ok) return lines;
+      for (const line of conv['lines'] as unknown[]) {
+        if (!isPlainObject(line) || !finite(line['tick']) || typeof line['byYou'] !== 'boolean') return fail('conversations line is malformed');
+        if (!bounded(line['text'], THINK_LIMITS.string) || !bounded(line['speechAct'], 64)) return fail('conversations line is malformed');
+        if (line['toId'] !== null && !finite(line['toId'])) return fail('conversations line is malformed');
+      }
+    }
+  }
+  const saidToAll = input['saidToAll'];
+  if (saidToAll !== undefined) {
+    const c = boundedArray(saidToAll, THINK_LIMITS.saidToAll, 'saidToAll');
+    if (!c.ok) return c;
+    for (const s of saidToAll as unknown[]) {
+      if (!isPlainObject(s) || !finite(s['tick']) || !bounded(s['text'], THINK_LIMITS.string) || !bounded(s['speechAct'], 64)) {
+        return fail('saidToAll entry is malformed');
+      }
+    }
+  }
+  const told = input['toldUnchecked'];
+  if (told !== undefined) {
+    const c = boundedArray(told, THINK_LIMITS.toldUnchecked, 'toldUnchecked');
+    if (!c.ok) return c;
+    for (const t of told as unknown[]) {
+      if (!isPlainObject(t) || !finite(t['tick']) || !finite(t['speakerId']) || !bounded(t['text'], THINK_LIMITS.string) || !bounded(t['speechAct'], 64)) {
+        return fail('toldUnchecked entry is malformed');
+      }
+    }
   }
   if (input['mostTold'] !== undefined && !bounded(input['mostTold'], THINK_LIMITS.string)) return fail('mostTold must be a bounded string');
   if (input['offerMaking'] !== undefined && typeof input['offerMaking'] !== 'boolean') return fail('offerMaking must be a boolean');

@@ -196,7 +196,8 @@ export function bindPromptToInput(prompt: ThinkPromptShape, input: unknown, worl
  */
 export async function llmComplete(
   rate: RateLimiter,
-  getBackend: () => CompletionBackend | null,
+  /** Handed the validated input, so main's backend can log which being and tick a call was for. */
+  getBackend: (input: ThinkInput) => CompletionBackend | null,
   prompt: unknown,
   input: unknown,
   worldId: unknown,
@@ -206,7 +207,7 @@ export async function llmComplete(
   if (!gate.ok) throw new Error(gate.code === 'RATE_LIMITED' ? 'RATE_LIMITED' : `${gate.code}: ${gate.reason}`);
   const bound = bindPromptToInput(gate.prompt, input, worldId);
   if (!bound.ok) throw new Error(`BAD_THINK_PROMPT: ${bound.reason}`);
-  const backend = getBackend();
+  const backend = getBackend(input as ThinkInput);
   if (!backend) throw new Error('NO_LLM_KEY');
   // `gate.prompt` rather than the caller's object: the copy the guard measured
   // and the binding checked is the one that gets billed. `input` is passed

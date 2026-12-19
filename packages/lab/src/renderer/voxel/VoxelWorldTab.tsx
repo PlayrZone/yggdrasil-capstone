@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createLabVoxelView, labGroundBlockM } from '@gahalla/lab-voxel-view';
 import { CLASSIC_SCALE, GROUND_MAX_DEPTH, GROUND_MAX_HEIGHT, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
-import { GOAL_NONE, KIND_UNKNOWN, goalWord, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
+import { GOAL_NONE, KIND_UNKNOWN, goalWord, type AgentDetail, type MindRow, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
+import { BeliefLists, ModelCallsStatus, useModelCalls } from '../MindViews.js';
+import { cadence, MIND_REFUSALS, modelControl, perMinuteText } from '../minds.js';
 import { mergeGround } from './groundCells.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
 import type {
@@ -42,6 +44,8 @@ const MOVE_RESEND_MS = 400;
 const MOVE_AHEAD_M = 4;
 /** What the run said about the person's own acts, newest first, kept this many. */
 const PERSON_NOTES_MAX = 8;
+/** How often the inspected being's three belief lists are re-read from the run, ms. */
+const BELIEFS_POLL_MS = 1000;
 
 /** The run's hearing radius at a tick (its perception radius, classic scale), metres. */
 function hearingRadius(tick: number): number {
@@ -57,6 +61,8 @@ interface TranscriptLine {
   byYourBody: boolean;
   speechAct: string;
   text: string | null;
+  /** A language model wrote these words for the speaker (`SpeechEvent.byModel`). */
+  byModel: boolean;
   hearers: readonly SpeechHearer[];
   hearersTotal: number;
   /** Whether the person had a body in the run when it was said. */
@@ -66,7 +72,7 @@ interface TranscriptLine {
 function transcriptLine(key: number, s: SpeechEvent, personIn: boolean): TranscriptLine {
   return {
     key, tick: s.tick, speaker: s.speaker, byYourBody: s.byPersonBody === true, speechAct: s.speechAct, text: s.text,
-    hearers: s.hearers, hearersTotal: s.hearersTotal, personIn,
+    byModel: s.byModel === true, hearers: s.hearers, hearersTotal: s.hearersTotal, personIn,
   };
 }
 
@@ -85,12 +91,15 @@ function itemsText(items: Record<string, number>): string {
 /** What was said, labelled for what it is: shared rules and stories are the engine copying a store, not language. */
 function wordsOf(l: TranscriptLine): React.ReactNode {
   const quoted = l.text === null ? null : <>“{l.text}”</>;
+  const bySomeone = l.speaker !== 'person' && !l.byYourBody;
+  if (bySomeone && l.byModel) return <>{quoted ?? '(no words)'} <i>· written by its language model</i></>;
   if (l.speechAct === 'share-knowledge') {
     return <>the engine passing on a rule this being holds{quoted ? <> — words filled into a template from that rule, not language: {quoted}</> : ' (no words)'}</>;
   }
   if (l.speechAct === 'share-episode') {
     return <>the engine retelling a story this being carries{quoted ? <>: {quoted}</> : ' (no words)'}</>;
   }
+  if (bySomeone && quoted) return <>{quoted} <i>· the built-in policy&apos;s line, not a model&apos;s</i></>;
   return quoted ?? '(no words)';
 }
 
@@ -133,12 +142,94 @@ function labelOf(id: number, name: string | undefined): string {
 }
 
 /**
+ * Which beings think with the language model, what that costs, and what a
+ * model-driven being does while its call is out — the truth about the switch,
+ * on the screen where the switch is.
+ */
+function MindsSection(props: {
+  rows: readonly MindRow[];
+  mult: number;
+  control: { enabled: boolean; reason: string | null };
+  calls: ReturnType<typeof useModelCalls>;
+  note: string | null;
+  nameOf: (id: number) => string;
+  inspectId: number | null;
+  onInspect: (id: number | null) => void;
+  onModel: (id: number) => void;
+}): React.ReactElement {
+  const { rows, mult, control, nameOf } = props;
+  const modelRows = rows.filter((r) => r.model);
+  const ticksPerSecond = TICKS_PER_SECOND_AT_1X * mult;
+  const perMinute = modelRows.reduce((sum, r) => sum + cadence(r.thinkEvery, mult).perMinute, 0);
+  const every = rows.map((r) => r.thinkEvery).filter((n) => n > 0);
+  const lo = every.length > 0 ? Math.min(...every) : 0;
+  const hi = every.length > 0 ? Math.max(...every) : 0;
+  const replyGap = cadence(0, mult).replyGap;
+  return (
+    <div className="vcarried vminds">
+      <b>Minds</b> — each living being runs on the built-in policy unless you switch it to the language model.{' '}
+      <ModelCallsStatus report={props.calls} nameOf={nameOf} />
+      {!control.enabled && <p className="vwarn">The language model cannot be chosen now: {control.reason}.</p>}
+      {props.note && <p className="vnote">{props.note}</p>}
+      <p className="vnote">
+        A switch is for the rest of this run: the engine has no way to give a being back to the built-in policy, so the choice cannot
+        be undone until a new world. A model-driven being thinks once every <b>{lo === hi ? lo : `${lo}–${hi}`}</b> run ticks (its own
+        interval, from its curiosity) — one call per think, two when the first reply is refused or unreadable and the engine retries.
+        When it hears words from another being or from you it thinks at the next tick instead of waiting, but never sooner
+        than <b>{replyGap}</b> ticks after its last such reply. At {mult}× the run goes {ticksPerSecond.toFixed(ticksPerSecond < 10 ? 2 : 0)} ticks
+        a second, so {modelRows.length === 0
+          ? <>one model-driven being would make about <b>{perMinuteText(hi > 0 ? cadence(hi, mult).perMinute : 0)}</b>–<b>{perMinuteText(lo > 0 ? cadence(lo, mult).perMinute : 0)}</b> calls a minute on its interval alone</>
+          : <>the {modelRows.length} model-driven being{modelRows.length === 1 ? '' : 's'} make about <b>{perMinuteText(perMinute)}</b> calls a minute on their intervals alone, more when they talk</>}.
+      </p>
+      <p className="vnote">
+        <b>While its call is out</b> a model-driven being keeps acting on the built-in policy — it walks, eats, sleeps and can say a
+        canned line — and it never has a second call out. When the reply lands, the model&apos;s plan replaces what it was doing, even if
+        things have moved on since the prompt was written. A call takes real seconds, not run ticks: at {mult}× a 2-second call spans
+        about <b>{Math.round(ticksPerSecond * 2).toLocaleString('en-US')}</b> ticks{hi > 0 && ticksPerSecond * 2 > hi ? <>, longer than a whole think interval, so at this speed the being is mostly run by the built-in policy and its answers arrive late</> : ''}.
+        A refused or failed call is tried once more; then the being acts on its built-in policy and tries again at its next think.
+      </p>
+      {rows.length === 0
+        ? <p className="vnote">no one alive.</p>
+        : (
+          <ul className="vmindlist">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <b>{nameOf(r.id)}</b>{' '}
+                <select
+                  aria-label={`mind of ${nameOf(r.id)}`}
+                  value={r.model ? 'model' : 'policy'}
+                  disabled={r.model || !control.enabled}
+                  title={r.model ? 'cannot be switched back within a run' : control.reason ?? undefined}
+                  onChange={(e) => { if (e.target.value === 'model') props.onModel(r.id); }}
+                >
+                  <option value="policy">mind: built-in policy</option>
+                  <option value="model">mind: language model</option>
+                </select>
+                {r.model && (
+                  <span className="t">
+                    {' '}one think per {r.thinkEvery} ticks ≈ {perMinuteText(cadence(r.thinkEvery, mult).perMinute)} calls/min at {mult}×
+                    {r.thinking ? ' · a call is out now (acting on the built-in policy meanwhile)' : ''}
+                  </span>
+                )}
+                {r.model && r.thought && <span className="vnote"> · its model&apos;s last thought: “{r.thought}”</span>}
+                {' '}<button aria-pressed={props.inspectId === r.id} onClick={() => props.onInspect(props.inspectId === r.id ? null : r.id)}>
+                  {props.inspectId === r.id ? 'Hide what it holds' : 'What it holds'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+    </div>
+  );
+}
+
+/**
  * The lab's own run, drawn on a Gahalla voxel world. Fed by the same sim-worker
  * frames as the World tab — no second simulation. Always mounted so it sees
  * every name update from the start of a run; the terrain is only built the
  * first time the tab is opened, and nothing is drawn while it is hidden.
  */
-export function VoxelWorldTab({ client, active, running }: { client: SimClient; active: boolean; running: boolean }): React.ReactElement {
+export function VoxelWorldTab({ client, active, running, hasKey }: { client: SimClient; active: boolean; running: boolean; hasKey: boolean }): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<VoxelViewHandle | null>(null);
@@ -180,8 +271,60 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
   const [personNotes, setPersonNotes] = useState<readonly PersonNote[]>([]);
   /** Latest stock of every node the run reported a change for, kept for a view built later. */
   const stocks = useRef(new Map<number, number>());
+  /** Every living being's mind from the run's stats, the asked-for speed, and whether this run was built with a model. */
+  const [minds, setMinds] = useState<{ rows: readonly MindRow[]; mult: number; runHasModel: boolean }>({ rows: [], mult: 1, runHasModel: false });
+  const mindsKey = useRef('');
+  const calls = useModelCalls(client);
+  const [mindNote, setMindNote] = useState<string | null>(null);
+  /** The being whose three belief lists are shown, and those lists as the run last answered. */
+  const [inspectId, setInspectId] = useState<number | null>(null);
+  const [inspected, setInspected] = useState<AgentDetail | null>(null);
+  /** Who the person's Say is addressed to: null is everyone in earshot. */
+  const [sayTo, setSayTo] = useState<number | null>(null);
 
   useEffect(() => { runningRef.current = running; }, [running]);
+
+  useEffect(
+    () =>
+      client.onStats((s) => {
+        const next = { rows: s.minds, mult: s.requestedMult, runHasModel: s.backend !== 'reflex' };
+        const key = JSON.stringify(next);
+        if (key === mindsKey.current) return;
+        mindsKey.current = key;
+        setMinds(next);
+      }),
+    [client],
+  );
+
+  useEffect(
+    () =>
+      client.onMindAnswer((a) => {
+        setMindNote(a.accepted
+          ? `#${a.id} now thinks with the language model`
+          : `the run did not switch #${a.id}: ${MIND_REFUSALS[a.reason ?? ''] ?? a.reason ?? 'no reason given'}`);
+      }),
+    [client],
+  );
+
+  useEffect(() => {
+    if (!active || inspectId === null) {
+      setInspected(null);
+      return;
+    }
+    let live = true;
+    const read = (): void => {
+      client.query({ name: 'detail', id: inspectId }).then(
+        (d) => { if (live) setInspected(d); },
+        () => { if (live) setInspected(null); },
+      );
+    };
+    read();
+    const timer = setInterval(read, BELIEFS_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [active, client, inspectId]);
 
   const note = (text: string): void => {
     setPersonNotes((prev) => [{ key: ++lineSeq.current, text }, ...prev].slice(0, PERSON_NOTES_MAX));
@@ -216,6 +359,9 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
         personKey.current = '';
         setPerson(null);
         setPersonNotes([]);
+        setInspectId(null);
+        setSayTo(null);
+        setMindNote(null);
         viewRef.current?.setPerson(null);
         viewRef.current?.setStructures([]);
         viewRef.current?.setResources(w.resources);
@@ -459,9 +605,12 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
     const view = viewRef.current;
     const ground = st?.mode !== 'overview';
     const p = person;
+    // Addressed only to someone who can see the body now; anyone else falls back to everyone in earshot.
+    const hearersNow = person?.seenBy ?? [];
+    const addressee = sayTo !== null && hearersNow.some((h) => h.id === sayTo) ? sayTo : null;
     const sayNow = (): void => {
       if (!personRef.current || sayText.trim() === '') return;
-      client.commandPerson({ kind: 'Speak', text: sayText });
+      client.commandPerson(addressee === null ? { kind: 'Speak', text: sayText } : { kind: 'Speak', text: sayText, targetId: addressee });
       setSayText('');
     };
     const enter = (): void => {
@@ -588,10 +737,40 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
               if (e.key === 'Enter') sayNow();
             }}
           />{' '}
+          <select
+            className="vsayto"
+            aria-label="Say it to"
+            disabled={!p?.alive}
+            value={addressee === null ? '' : String(addressee)}
+            onChange={(e) => setSayTo(e.target.value === '' ? null : Number(e.target.value))}
+          >
+            <option value="">to everyone in earshot</option>
+            {hearersNow.map((h) => <option key={h.id} value={h.id}>to {nameOf(h.id)} ({h.distance.toFixed(1)} m)</option>)}
+          </select>{' '}
           <button disabled={!p?.alive || sayText.trim() === ''} onClick={sayNow}>Say</button>
           {' '}· a Speak act of your body: heard by every being within the run&apos;s hearing radius of it, <b>{hearingRadius(tickRef.current)} m</b> now
-          ({CLASSIC_SCALE.perceptionDay} m by day, {CLASSIC_SCALE.perceptionNight} m by night)
+          ({CLASSIC_SCALE.perceptionDay} m by day, {CLASSIC_SCALE.perceptionNight} m by night). Said to one being, everyone in earshot still
+          hears it, but only that being remembers it as said to it; the others remember it as overheard. The list offers the beings that
+          can see your body now.
         </p>
+        <MindsSection
+          rows={minds.rows}
+          mult={minds.mult}
+          control={modelControl({ hasKey, runHasModel: minds.runHasModel, calls })}
+          calls={calls}
+          note={mindNote}
+          nameOf={nameOf}
+          inspectId={inspectId}
+          onInspect={setInspectId}
+          onModel={(id) => client.useModelMind(id)}
+        />
+        {inspectId !== null && (
+          <div className="vcarried">
+            <b>What {nameOf(inspectId)} holds</b> (read from the run every {BELIEFS_POLL_MS / 1000} s){' '}
+            <button onClick={() => setInspectId(null)}>Close</button>
+            {inspected ? <BeliefLists detail={inspected} nameOf={nameOf} /> : <p className="vnote">not answered yet (or it is no longer in the run)</p>}
+          </div>
+        )}
         <div className="vtranscript">
           {transcript.length === 0
             ? <p className="vnote">Nothing said yet in this run (since this tab started listening).</p>
@@ -660,9 +839,10 @@ export function VoxelWorldTab({ client, active, running }: { client: SimClient; 
           bodies, stopping only at deep water and the world&apos;s wall (so a body can be drawn walking across a hole, up a cliff or
           standing in a wall). The built-in policy digs only in the one case it already had (practising a craft it knows, when a material
           it lacks has no node in sight; it digs where it stands) and never places a block; whether any being dug in this run is the run&apos;s to show, not this caption&apos;s. The
-          whole-world overview shows the natural ground, not the edits. The built-in policy does not react to you in words: no language model runs here and none was called; reflex
+          whole-world overview shows the natural ground, not the edits. The built-in policy does not react to you in words: built-in
           beings ignore what they hear and say only canned lines (an <i>inform</i> greeting from five fixed phrases, and
-          <i> share-knowledge</i> filled into a template from a rule they hold). A reflex being may still act on your body as on any other
+          <i> share-knowledge</i> filled into a template from a rule they hold), and the transcript marks every such line. Only a being
+          switched to the language model (under &ldquo;Minds&rdquo;) answers in words of its own. A built-in being may still act on your body as on any other
           body near it. Resource nodes that sprouted after the world was built are not drawn. The beings&apos; inventories are read once per
           frame, so something gathered and used between two frames at high speed never shows here. Structures are drawn with this
           view&apos;s shapes at the run&apos;s point; the light follows the run&apos;s day and night, the sun does not move. Your body is the

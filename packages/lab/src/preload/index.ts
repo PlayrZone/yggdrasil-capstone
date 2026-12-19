@@ -39,6 +39,14 @@ export interface LlmStatus {
   keyAtRest: 'none' | 'env' | 'encrypted' | 'plaintext';
 }
 
+/** Mirrors `CallStatus` in main's `callGuard.ts`. `used` is null when the counter cannot be read. */
+export interface ModelCallStatus {
+  used: number | null;
+  limit: number;
+  /** Why a call would be refused now, or null. */
+  refusal: string | null;
+}
+
 const api = {
   getVersion: (): Promise<string> => ipcRenderer.invoke('app:version'),
   checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke('updater:check'),
@@ -61,9 +69,12 @@ const api = {
   // `worldId` names the adapter the engine composed `prompt` from — main
   // rebuilds the prompt to bind it to `input`, and since engine W1-B3 that
   // render depends on the world's own action vocabulary.
-  llmComplete: (prompt: unknown, input: unknown, worldId: unknown): Promise<string> =>
-    ipcRenderer.invoke('llm:complete', prompt, input, worldId),
+  // `seed` names the run in main's call log, nothing more.
+  llmComplete: (prompt: unknown, input: unknown, worldId: unknown, seed?: unknown): Promise<string> =>
+    ipcRenderer.invoke('llm:complete', prompt, input, worldId, seed),
   llmStatus: (): Promise<LlmStatus> => ipcRenderer.invoke('llm:status'),
+  /** Model calls made of the lab's fixed limit (main's call guard). Null before main is ready. */
+  modelCalls: (): Promise<ModelCallStatus | null> => ipcRenderer.invoke('llm:calls'),
   setKey: (key: string, model?: string): Promise<LlmStatus & { error?: string }> => ipcRenderer.invoke('settings:setKey', key, model),
   getSettings: (): Promise<LlmStatus & { savedModel: string | null }> => ipcRenderer.invoke('settings:get'),
 

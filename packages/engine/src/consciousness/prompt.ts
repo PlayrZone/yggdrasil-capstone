@@ -128,6 +128,9 @@ export function buildThinkPrompt(input: ThinkInput, world: WorldAdapter): ThinkP
       ? recalledMemories.slice(0, 8).map((m) => `  - ${m.summaryText}`).join('\n')
       : '  (nothing notable)',
     ...heardText(input.heard),
+    ...conversationText(world, input.conversations, snapshot.id),
+    ...saidToAllText(world, input.saidToAll),
+    ...toldText(world, input.toldUnchecked),
     ``,
     `CURRENT GOALS: ${goals.length > 0 ? goals.map((g) => g.description).join('; ') : '(none)'}`,
     ``,
@@ -160,6 +163,63 @@ function heardText(heard: ThinkInput['heard']): string[] {
     ...heard.map((h) => {
       const who = h.fromOutside ? 'a voice from someone you cannot see' : `agent #${h.speakerId}`;
       return `  - ${who}${h.addressedToYou ? ', to you' : ''} (${h.speechAct}): ${JSON.stringify(h.text)}`;
+    }),
+  ];
+}
+
+/** The day of the world's calendar a tick falls on, 1-based. */
+function dayOf(world: WorldAdapter, tick: number): number {
+  return Math.floor(tick / world.time.ticksPerDay) + 1;
+}
+
+/**
+ * What was said between this being and each one around it now, as lines to
+ * add to the prompt — none when there is no such talk. Words JSON-quoted, as
+ * in `heardText`.
+ */
+function conversationText(world: WorldAdapter, conversations: ThinkInput['conversations'], self: number): string[] {
+  if (!conversations || conversations.length === 0) return [];
+  const out = [
+    ``,
+    `CONVERSATIONS WITH THOSE AROUND YOU NOW (from your own memory, oldest first). What they said`,
+    `is what they said, not something you know: you have not checked it.`,
+  ];
+  for (const c of conversations) {
+    out.push(`  with agent #${c.withId}:`);
+    for (const l of c.lines) {
+      const who = l.byYou
+        ? 'you, to them'
+        : l.toId === self
+          ? 'they, to you'
+          : l.toId === null
+            ? 'they, to everyone near'
+            : `they, to agent #${l.toId}`;
+      out.push(`    - day ${dayOf(world, l.tick)}, ${who} (${l.speechAct}): ${JSON.stringify(l.text)}`);
+    }
+  }
+  return out;
+}
+
+/** This being's own words said to no one in particular, as lines — none when there are none. */
+function saidToAllText(world: WorldAdapter, said: ThinkInput['saidToAll']): string[] {
+  if (!said || said.length === 0) return [];
+  return [
+    ``,
+    `WHAT YOU SAID TO EVERYONE NEAR (newest first):`,
+    ...said.map((s) => `  - day ${dayOf(world, s.tick)} (${s.speechAct}): ${JSON.stringify(s.text)}`),
+  ];
+}
+
+/** Other things this being was told and has not checked, as lines — none when there are none. */
+function toldText(world: WorldAdapter, told: ThinkInput['toldUnchecked']): string[] {
+  if (!told || told.length === 0) return [];
+  return [
+    ``,
+    `OTHER THINGS YOU WERE TOLD (newest first). Someone said these to you or near you. You have not`,
+    `checked any of them; they may be mistaken or untrue.`,
+    ...told.map((h) => {
+      const who = h.fromOutside ? 'a voice from someone you cannot see' : `agent #${h.speakerId}`;
+      return `  - day ${dayOf(world, h.tick)}, ${who}${h.addressedToYou ? ', to you' : ''} (${h.speechAct}): ${JSON.stringify(h.text)}`;
     }),
   ];
 }

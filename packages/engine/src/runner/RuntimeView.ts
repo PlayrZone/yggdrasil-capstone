@@ -2,6 +2,7 @@ import type { GahallianBody } from '../body/GahallianBody.js';
 import type { Narrative } from '../narrative/NarrativeStore.js';
 import type {
   Goal,
+  HeardUtterance,
   KnowledgeRecord,
   RelationshipRecord,
   SimEvent,
@@ -98,6 +99,8 @@ export interface MindView {
   readonly narratives: NarrativesView;
   readonly memory: MemoryTallyView;
   readonly goals: readonly Readonly<Goal>[];
+  /** Free-text words it was told and still remembers — a fresh array built from its memory (`AgentMind.told`). */
+  told(): HeardUtterance[];
 }
 
 /**

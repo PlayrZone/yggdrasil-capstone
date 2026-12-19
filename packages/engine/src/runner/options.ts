@@ -66,6 +66,16 @@ export interface ExperimentOptions {
   groundCellSize?: number;
   /** Height of one dug or placed block, metres (default 1). */
   groundBlockHeight?: number;
+  /**
+   * Milestone 6 communication: when true, a conscious (model-driven) being that
+   * hears words from someone else thinks at the next tick instead of waiting
+   * for its interval (at most once per `REPLY_MIN_GAP_TICKS` per being, never
+   * with a think already pending), and its prompt carries its conversations
+   * with those it perceives now and other things it was told
+   * (`AgentMind.talkContext`). Off (default) = nothing changes. Reflex beings
+   * are unaffected either way. Not in `RunFlags` or the recording manifest.
+   */
+  conversation?: boolean;
   /** Wall-clock source for cognition latency, supplied by the host. Purely
    * observational — nothing in the sim reads it, so it cannot affect
    * determinism. Tests inject a fake; omitted = the real clock. */

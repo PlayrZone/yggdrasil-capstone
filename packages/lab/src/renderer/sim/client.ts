@@ -11,8 +11,35 @@ import {
   type WorldMessage,
   type AgentDetail,
 } from './protocol.js';
+import type { ModelCallStatus } from '../../preload/index.js';
 
 type Listener<T> = (value: T) => void;
+
+/** The run's answer to switching a being to a language model. */
+export interface MindAnswer {
+  id: number;
+  accepted: boolean;
+  reason?: string;
+}
+
+/**
+ * The model calls, as the UI shows them: main's counter (null until it has
+ * answered) and the last think call that failed, with whether main's call guard
+ * refused it (the provider was then not called) or it failed for another reason.
+ */
+export interface ModelCallReport {
+  status: ModelCallStatus | null;
+  lastFailure: { beingId: number | null; message: string; refused: boolean } | null;
+}
+
+/** Main's call guard words every refusal starting with this (`callGuard.ts`). */
+const GUARD_REFUSAL = /MODEL_CALL_(CAP_REACHED|COUNTER_UNREADABLE|COUNTER_LOCKED)[^]*/;
+
+function beingOf(input: unknown): number | null {
+  const snapshot = typeof input === 'object' && input !== null ? (input as { snapshot?: unknown }).snapshot : undefined;
+  const id = typeof snapshot === 'object' && snapshot !== null ? (snapshot as { id?: unknown }).id : undefined;
+  return typeof id === 'number' ? id : null;
+}
 
 /** The run's answer to enter, leave or one act of the person's body. */
 export interface PersonAnswer {
@@ -89,6 +116,9 @@ export class SimClient {
   private readonly worldListeners = new Set<Listener<WorldMessage>>();
   private readonly faultListeners = new Set<Listener<SimFault | null>>();
   private readonly personListeners = new Set<Listener<PersonAnswer>>();
+  private readonly mindListeners = new Set<Listener<MindAnswer>>();
+  private readonly callListeners = new Set<Listener<ModelCallReport>>();
+  private calls: ModelCallReport = { status: null, lastFailure: null };
 
   private fault: SimFault | null = null;
   private lastDay = 0;
@@ -216,6 +246,40 @@ export class SimClient {
     return () => this.personListeners.delete(listener);
   }
 
+  /** A language model plans for this being from now on (no way back within the run); the answer comes through `onMindAnswer`. */
+  useModelMind(id: number): void {
+    this.post({ kind: 'mind', id });
+  }
+
+  onMindAnswer(listener: Listener<MindAnswer>): Unsubscribe {
+    this.mindListeners.add(listener);
+    return () => this.mindListeners.delete(listener);
+  }
+
+  /** Fires now with what is known, and again whenever the count or a failure changes. */
+  onModelCalls(listener: Listener<ModelCallReport>): Unsubscribe {
+    this.callListeners.add(listener);
+    listener(this.calls);
+    return () => this.callListeners.delete(listener);
+  }
+
+  get modelCalls(): ModelCallReport {
+    return this.calls;
+  }
+
+  /** Ask main for the counter again (it is also re-read after every think call settles). */
+  refreshModelCalls(): Promise<void> {
+    const lab = window.lab;
+    if (!lab) return Promise.resolve();
+    return lab.modelCalls().then(
+      (status) => {
+        this.calls = { ...this.calls, status };
+        emit(this.callListeners, this.calls);
+      },
+      () => undefined,
+    );
+  }
+
   query<R extends QueryRequest>(request: R): Promise<QueryResults[R['name']]> {
     if (this.fault) return Promise.reject(new Error(this.fault.reason));
     const reqId = ++this.reqSeq;
@@ -333,8 +397,11 @@ export class SimClient {
         }
         break;
       }
+      case 'mind-answer':
+        emit(this.mindListeners, { id: message.id, accepted: message.accepted, ...(message.reason !== undefined ? { reason: message.reason } : {}) });
+        break;
       case 'llm-request':
-        this.forwardThink(message.reqId, message.prompt, message.input, message.worldId);
+        this.forwardThink(message.reqId, message.prompt, message.input, message.worldId, message.seed);
         break;
       case 'ready':
         if (message.version !== PROTOCOL_VERSION) {
@@ -359,14 +426,25 @@ export class SimClient {
    * rebuild one half from the other, because a prompt rebuilt here would differ
    * from the one the run record says was sent.
    */
-  private forwardThink(reqId: number, prompt: unknown, input: unknown, worldId: string): void {
+  private forwardThink(reqId: number, prompt: unknown, input: unknown, worldId: string, seed: string): void {
     const lab = window.lab;
     // The world travels with the pair: main rebuilds the prompt to check it,
     // and since W1-B3 a prompt's verb list comes from the world's adapter.
-    const call = lab ? lab.llmComplete(prompt, input, worldId) : Promise.reject(new Error('NO_BRIDGE'));
+    // The seed only names the run in main's call log.
+    const call = lab ? lab.llmComplete(prompt, input, worldId, seed) : Promise.reject(new Error('NO_BRIDGE'));
     void call.then(
-      (text) => this.post({ kind: 'llm-result', reqId, text }),
-      (error: unknown) => this.post({ kind: 'llm-result', reqId, error: error instanceof Error ? error.message : String(error) }),
+      (text) => {
+        this.post({ kind: 'llm-result', reqId, text });
+        void this.refreshModelCalls();
+      },
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.post({ kind: 'llm-result', reqId, error: message });
+        const refusal = GUARD_REFUSAL.exec(message);
+        this.calls = { ...this.calls, lastFailure: { beingId: beingOf(input), message: refusal ? refusal[0] : message, refused: refusal !== null } };
+        emit(this.callListeners, this.calls);
+        void this.refreshModelCalls();
+      },
     );
   }
 }

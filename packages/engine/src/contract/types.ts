@@ -146,6 +146,33 @@ export interface HeardUtterance {
   addressedToYou: boolean;
 }
 
+/**
+ * One thing said between this being and one other it perceives now, read from
+ * its own memory (`AgentMind.talkContext`). Context for a mind, never knowledge.
+ */
+export interface ConversationLine {
+  tick: number;
+  /** True when this being said it (to the other); false when the other said it. */
+  byYou: boolean;
+  /** Who the words were addressed to (`Utterance.targetId`), or null when to no one in particular. */
+  toId: number | null;
+  speechAct: SpeechAct;
+  text: string;
+}
+
+/** Something this being said with no one addressed (an utterance without `targetId`), as it remembers it. */
+export interface SaidToAll {
+  tick: number;
+  speechAct: SpeechAct;
+  text: string;
+}
+
+/** What this being remembers being said between it and one other it perceives now, oldest first. */
+export interface Conversation {
+  withId: number;
+  lines: ConversationLine[];
+}
+
 // ─── Events ──────────────────────────────────────────────────────────────────
 
 export interface SimEvent {
@@ -447,6 +474,24 @@ export interface ThinkInput {
   offerMaking?: boolean;
   /** Words this being recently heard others say, newest first. Absent when there are none. */
   heard?: HeardUtterance[];
+  /**
+   * What was said between this being and each one it perceives now, from its
+   * own memory whatever its age. Only in runs with `conversation` on, and
+   * absent when there is none.
+   */
+  conversations?: Conversation[];
+  /**
+   * This being's own words said to no one in particular, from its own memory
+   * whatever their age, newest first. Only in runs with `conversation` on, and
+   * absent when there are none.
+   */
+  saidToAll?: SaidToAll[];
+  /**
+   * Other words this being was told and still remembers, newest first — those
+   * not already in `heard` or `conversations`. Unchecked claims, never knowledge.
+   * Only in runs with `conversation` on, and absent when there are none.
+   */
+  toldUnchecked?: HeardUtterance[];
 }
 
 /**

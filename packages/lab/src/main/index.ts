@@ -1,12 +1,12 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
 import path from 'node:path';
 import electronUpdaterPkg from 'electron-updater';
-import { FireworksMindBackend } from '@yggdrasil/engine';
-import type { IMindBackend } from '@yggdrasil/engine';
-import { listReports, readReport, recentActivity, tailActivity, writeReport, type ActivityTail } from '@yggdrasil/home';
+import type { ThinkInput } from '@yggdrasil/engine';
+import { listReports, readReport, recentActivity, tailActivity, writeReport, yggHome, type ActivityTail } from '@yggdrasil/home';
 import { TRAY_ICON_DATA_URL } from './trayIcon.js';
+import { guardedBackend, ModelCallGuard, seedForLog } from './callGuard.js';
 import { llmRateLimiter } from './ipcGuards.js';
-import { llmComplete } from './llmBridge.js';
+import { llmComplete, type CompletionBackend } from './llmBridge.js';
 import { effectiveKey, effectiveModel, keyAtRest, migrateKeyAtRest, saveKey, savedModel, SettingsError, setSecretStore, type KeyAtRest } from './settings.js';
 
 const { autoUpdater } = electronUpdaterPkg;
@@ -17,23 +17,20 @@ const isDev = !!process.env['ELECTRON_RENDERER_URL'];
 const MAX_REPORT_TITLE = 512;
 const MAX_REPORT_BODY = 4 * 1024 * 1024;
 
-// LLM backend (the trained consciousness). Built lazily from the effective
-// key; rebuilt when the key/model changes. The key never leaves main.
-let llmBackend: IMindBackend | null = null;
-let llmBackendKey = '';
-function getBackend(): IMindBackend | null {
+// The model calls' counter and log, in the lab home. Made once the app is ready.
+let callGuard: ModelCallGuard | null = null;
+
+// The model client for ONE call (the trained consciousness), built from the
+// effective key and always through the call guard (`callGuard.ts`), so every
+// provider request is counted and logged. The key never leaves main.
+function backendFor(input: ThinkInput, seed: unknown): CompletionBackend | null {
   const key = effectiveKey();
-  if (!key) {
-    llmBackend = null;
-    return null;
-  }
-  const model = effectiveModel();
-  const sig = `${key.slice(0, 6)}:${model}`;
-  if (!llmBackend || llmBackendKey !== sig) {
-    llmBackend = new FireworksMindBackend({ apiKey: key, model });
-    llmBackendKey = sig;
-  }
-  return llmBackend;
+  if (!key || !callGuard) return null;
+  return guardedBackend(callGuard, {
+    apiKey: key,
+    model: effectiveModel(),
+    meta: { seed: seedForLog(seed), beingId: input.snapshot.id, tick: input.worldView.tick },
+  });
 }
 
 const llmRate = llmRateLimiter();
@@ -167,6 +164,7 @@ app.whenReady().then(() => {
   // safeStorage is only usable once the app is ready; hand it to the settings
   // module, then lift any key an older version left on disk in the clear.
   setSecretStore(safeStorage);
+  callGuard = new ModelCallGuard(yggHome());
   if (migrateKeyAtRest()) {
     // eslint-disable-next-line no-console
     console.log('[yggdrasil] migrated the stored API key to OS-encrypted storage');
@@ -184,22 +182,26 @@ app.whenReady().then(() => {
   });
 
   // LLM consciousness bridge — the renderer's minds reason through here so the
-  // Fireworks key stays in main. Three things cross: the prompt the engine
+  // Fireworks key stays in main. Every provider request is counted against the
+  // fixed limit and logged by the call guard before it goes out. Three things cross: the prompt the engine
   // composed (retry feedback already inside `prompt.user`), the situation it
   // was composed from, and the WORLD it was composed for — main rebuilds the
   // prompt to bind it to the situation, and a prompt's verb list is the
   // world's. All three are renderer-controlled and the endpoint is billed, so
   // llmBridge validates and rate-limits before anything costs money.
-  ipcMain.handle('llm:complete', (_e, prompt: unknown, input: unknown, worldId: unknown) =>
-    llmComplete(llmRate, getBackend, prompt, input, worldId),
+  // `seed` names the run in the call log only; it is checked there (`seedForLog`).
+  ipcMain.handle('llm:complete', (_e, prompt: unknown, input: unknown, worldId: unknown, seed: unknown) =>
+    llmComplete(llmRate, (valid) => backendFor(valid, seed), prompt, input, worldId),
   );
   ipcMain.handle('llm:status', () => llmStatus());
+  // How many model calls have been made of the fixed limit. Takes no argument:
+  // nothing the renderer sends reaches the counter.
+  ipcMain.handle('llm:calls', () => callGuard?.status() ?? null);
   // Reports the rejection instead of throwing, so a mistyped key cannot leave
   // the renderer with an unhandled rejection.
   ipcMain.handle('settings:setKey', (_e, key: unknown, model?: unknown) => {
     try {
       saveKey(key, model);
-      getBackend();
       return llmStatus();
     } catch (e) {
       return { ...llmStatus(), error: e instanceof SettingsError ? e.message : 'SAVE_FAILED' };
