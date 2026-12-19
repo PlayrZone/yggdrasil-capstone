@@ -1,4 +1,5 @@
 import {
+  CLASSIC_SCALE,
   Experiment,
   OUTSIDE_SPEAKER_ID,
   TICKS_PER_DAY,
@@ -24,6 +25,7 @@ import {
   COND_STARVING,
   frameBuffers,
   GOAL_NONE,
+  goalWord,
   isDetached,
   KindCodec,
   resourceBuffers,
@@ -37,6 +39,9 @@ import {
   type FrameArrays,
   type InventoryUpdate,
   type NameUpdate,
+  type NodeStockUpdate,
+  type PersonEvent,
+  type PersonFrame,
   type QueryRequest,
   type SimCommand,
   type SimMessage,
@@ -192,6 +197,39 @@ function need(value: number | undefined): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+/** A number to one decimal, for the person's read-outs. */
+function tenth(value: number): number {
+  return Number.isFinite(value) ? Math.round(value * 10) / 10 : 0;
+}
+
+/** A node's stock as the wire carries it (Uint16). */
+function stockOnWire(stock: number): number {
+  return Number.isFinite(stock) ? Math.max(0, Math.min(65535, Math.round(stock))) : 0;
+}
+
+/** What the feed calls the person's body. */
+const YOUR_BODY = 'you (your body in the run)';
+
+/** The body's refusals, in the run's own terms (classic scale, which is what the lab runs). */
+const REFUSAL_WORDS: Record<string, string> = {
+  'out-of-range': `too far (the run's reach is ${CLASSIC_SCALE.interactRange} m)`,
+  'not-in-inventory': 'you carry none',
+  'no-receiver': `no living body within ${CLASSIC_SCALE.giveRange} m to take it`,
+  'no-water': `no water source within ${CLASSIC_SCALE.giveRange} m`,
+  'no-target': 'no place to go to',
+  'nothing-to-say': 'nothing to say',
+};
+
+/** An event by or aimed at the person's body, in words. */
+function personPhrase(e: SimEvent): string {
+  if (e.type === 'IntentRejected') {
+    const reason = String(e.payload['reason'] ?? '');
+    return `could not ${String(e.payload['intentKind'] ?? 'act').toLowerCase()}: ${REFUSAL_WORDS[reason] ?? reason}`;
+  }
+  if (e.type === 'GatherFailed') return `could not gather: the ${String(e.payload['nodeKind'] ?? 'node')} is empty`;
+  return eventPhrase(e.type, e.payload);
+}
+
 /**
  * The renderer-side mind backend, moved into the worker. It is pure transport:
  * a conscious being's situation goes out as an `llm-request`, the UI thread
@@ -327,6 +365,13 @@ export class SimHost {
   private inventoryQueue: InventoryUpdate[] = [];
   private deathQueue: DeathMark[] = [];
   private speechQueue: SpeechEvent[] = [];
+  /** The person's body in the run (an entity id), or null; and where it was at the last two captures, for interpolation. */
+  private personId: number | null = null;
+  private personAt = { x: 0, y: 0, px: 0, py: 0 };
+  private personEventQueue: PersonEvent[] = [];
+  /** Each resource node's stock as last put on the wire. */
+  private sentStock = new Map<number, number>();
+  private nodeStockQueue: NodeStockUpdate[] = [];
   private lastEventCount = 0;
   private feedSeq = 0;
   private readonly pool: FrameArrays[] = [];
@@ -388,6 +433,7 @@ export class SimHost {
         this.accumulator = 0;
         this.resetRateWindow();
         if (!cmd.running) {
+          this.scanStocks();
           this.emitFrame(this.now());
           this.emitStats();
         }
@@ -401,6 +447,7 @@ export class SimHost {
         this.framesOn = cmd.on;
         if (cmd.on) {
           this.scanStructures(); // catch up on everything raised while nobody looked
+          this.scanStocks();
           this.capture(this.now());
           this.emitFrame(this.now());
         }
@@ -418,6 +465,11 @@ export class SimHost {
           this.emitFrame(this.now());
           this.emitStats();
         }
+        break;
+      case 'enter':
+      case 'leave':
+      case 'person':
+        this.personCommand(cmd);
         break;
       case 'query':
         this.answer(cmd.reqId, cmd.request);
@@ -466,6 +518,7 @@ export class SimHost {
         if (this.framesOn && after - this.lastStructureScan >= STRUCTURE_SCAN_MS) {
           this.lastStructureScan = after;
           this.scanStructures();
+          this.scanStocks();
         }
       }
     }
@@ -512,6 +565,8 @@ export class SimHost {
     // where everyone stood at that moment, which a later scan cannot answer.
     exp.bus.on((e) => {
       if (e.type === 'UtteranceSpoken') this.queueSpeech(exp, e);
+      const pid = this.personId;
+      if (pid !== null && (e.actorId === pid || e.targetIds.includes(pid))) this.queuePersonEvent(exp, e, pid);
     });
     this.animalKinds = new KindCodec(); // a new world names its own wildlife
     this.accumulator = 0;
@@ -528,13 +583,18 @@ export class SimHost {
     const kinds = new KindCodec();
     const pos = new Float32Array(nodes.length * 2);
     const kind = new Uint8Array(nodes.length);
+    const ids = new Int32Array(nodes.length);
+    const stock = new Uint16Array(nodes.length);
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i]!;
       pos[i * 2] = n.x;
       pos[i * 2 + 1] = n.y;
       kind[i] = kinds.codeOf(n.kind);
+      ids[i] = n.id;
+      stock[i] = stockOnWire(n.stock);
+      this.sentStock.set(n.id, stock[i]!);
     }
-    const resources = { kinds: kinds.names(), count: nodes.length, pos, kind };
+    const resources = { kinds: kinds.names(), count: nodes.length, pos, kind, ids, stock };
     this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources }, resourceBuffers(resources));
     this.scanStructures();
     this.emitFrame(this.now());
@@ -555,6 +615,10 @@ export class SimHost {
     this.inventoryQueue = [];
     this.deathQueue = [];
     this.speechQueue = [];
+    this.personId = null;
+    this.personEventQueue = [];
+    this.sentStock.clear();
+    this.nodeStockQueue = [];
     this.wildCount = 0;
     this.selectedId = null;
     this.pool.length = 0;
@@ -582,6 +646,8 @@ export class SimHost {
       t.px = t.x;
       t.py = t.y;
     }
+    this.personAt.px = this.personAt.x;
+    this.personAt.py = this.personAt.y;
   }
 
   /** Read tick-state into the tracks + the wildlife buffers. One pass, no allocation per being. */
@@ -634,17 +700,16 @@ export class SimHost {
         this.sentNames.set(a.id, body.name);
         if (this.nameQueue.length < CHANGE_QUEUE_CAP) this.nameQueue.push({ id: a.id, name: body.name });
       }
-      if (body) {
-        const items: Record<string, number> = {};
-        for (const [kind, count] of Object.entries(body.inventory).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
-          if (count) items[kind] = count;
-        }
-        const key = JSON.stringify(items);
-        // Marked as sent only once queued, so a change dropped at the cap goes out with a later frame.
-        if (this.sentInventories.get(a.id) !== key && this.inventoryQueue.length < CHANGE_QUEUE_CAP) {
-          this.sentInventories.set(a.id, key);
-          this.inventoryQueue.push({ id: a.id, items });
-        }
+      if (body) this.queueInventory(a.id, body.inventory);
+    }
+    // The person's body: not a being (no track, never in the arrays), but its inventory travels the same way.
+    if (this.personId !== null) {
+      const body = exp.agentBody(this.personId);
+      const at = exp.world.getEntity(this.personId)?.components['Transform2D'] as { x: number; y: number } | undefined;
+      if (body && at) {
+        this.personAt.x = at.x;
+        this.personAt.y = at.y;
+        this.queueInventory(this.personId, body.inventory);
       }
     }
     for (const [id, t] of this.tracks) {
@@ -670,6 +735,78 @@ export class SimHost {
       this.wildKind[i] = this.animalKinds.codeOf(a.kind);
     }
     this.wildCount = animals.length;
+  }
+
+  /** Queue a body's items (kinds at zero left out) if they differ from what was last sent for it. */
+  private queueInventory(id: number, inventory: Partial<Record<string, number>>): void {
+    const items: Record<string, number> = {};
+    for (const [kind, count] of Object.entries(inventory).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
+      if (count) items[kind] = count;
+    }
+    const key = JSON.stringify(items);
+    // Marked as sent only once queued, so a change dropped at the cap goes out with a later frame.
+    if (this.sentInventories.get(id) !== key && this.inventoryQueue.length < CHANGE_QUEUE_CAP) {
+      this.sentInventories.set(id, key);
+      this.inventoryQueue.push({ id, items });
+    }
+  }
+
+  /**
+   * Enter, leave, or one act for the person's body. The run answers at once
+   * whether it took the command (`person-answer`); whether the act then
+   * succeeds is the run's to say, as an event (`personEvents`).
+   */
+  private personCommand(cmd: Extract<SimCommand, { kind: 'enter' | 'leave' | 'person' }>): void {
+    const exp = this.exp;
+    let answer: { accepted: boolean; reason?: string };
+    if (!exp) {
+      answer = { accepted: false, reason: 'no-world' };
+    } else if (cmd.kind === 'enter') {
+      const id = this.personId === null ? exp.embodyPerson({ x: cmd.x, y: cmd.y }) : null;
+      if (id !== null) {
+        const at = exp.world.getEntity(id)!.components['Transform2D'] as { x: number; y: number };
+        this.personId = id;
+        this.personAt = { x: at.x, y: at.y, px: at.x, py: at.y };
+      }
+      answer = id !== null ? { accepted: true } : { accepted: false, reason: this.personId !== null ? 'already-in-the-world' : 'cannot-stand-there' };
+    } else if (cmd.kind === 'leave') {
+      const id = this.personId;
+      answer = id !== null && exp.removePerson(id) ? { accepted: true } : { accepted: false, reason: 'not-in-the-world' };
+      if (id !== null) this.sentInventories.delete(id);
+      this.personId = null;
+    } else {
+      answer = this.personId === null ? { accepted: false, reason: 'not-in-the-world' } : exp.commandPerson(this.personId, cmd.intent);
+    }
+    this.port.post({ kind: 'person-answer', command: cmd.kind === 'person' ? cmd.intent.kind : cmd.kind, ...answer });
+    // A paused world sends no frames on its own, so the change goes out now.
+    if (exp && !this.running) {
+      this.stale = true;
+      this.capture(this.now());
+      this.scanStocks();
+      this.emitFrame(this.now());
+    }
+  }
+
+  /** One event by or aimed at the person's body, in words, for the frame. */
+  private queuePersonEvent(exp: Experiment, e: SimEvent, pid: number): void {
+    if (this.personEventQueue.length >= CHANGE_QUEUE_CAP) return;
+    const byYou = e.actorId === pid;
+    const otherId = byYou ? e.targetIds.find((id) => exp.agentBody(id) !== undefined) ?? null : e.actorId;
+    this.personEventQueue.push({ tick: e.tick, type: e.type, byYou, text: personPhrase(e), otherId });
+  }
+
+  /** Resource-node stocks that changed since they were last sent (only nodes the world message listed). */
+  private scanStocks(): void {
+    const exp = this.exp;
+    if (!exp) return;
+    for (const n of exp.resourceNodes()) {
+      const sent = this.sentStock.get(n.id);
+      const stock = stockOnWire(n.stock);
+      if (sent === undefined || sent === stock) continue;
+      if (this.nodeStockQueue.length >= CHANGE_QUEUE_CAP) break;
+      this.sentStock.set(n.id, stock);
+      this.nodeStockQueue.push({ id: n.id, stock });
+    }
   }
 
   private scanStructures(): void {
@@ -745,6 +882,11 @@ export class SimHost {
     this.deathQueue = [];
     const speech = this.speechQueue;
     this.speechQueue = [];
+    const personEvents = this.personEventQueue;
+    this.personEventQueue = [];
+    const nodeStock = this.nodeStockQueue;
+    this.nodeStockQueue = [];
+    const person = this.personFrame(exp, t);
     this.port.post(
       {
         kind: 'frame',
@@ -760,11 +902,40 @@ export class SimHost {
         inventories,
         deaths,
         speech,
+        person,
+        personEvents,
+        nodeStock,
         daylight: daylightAt(exp.tick),
         arrays,
       },
       frameBuffers(arrays),
     );
+  }
+
+  /** The person's body as this frame shows it (position interpolated like a being's), or null. */
+  private personFrame(exp: Experiment, t: number): PersonFrame | null {
+    const id = this.personId;
+    const body = id === null ? undefined : exp.agentBody(id);
+    if (id === null || !body) return null;
+    const p = this.personAt;
+    const intent = body.plan.length > body.planStep ? body.plan[body.planStep] : undefined;
+    const doing = !body.alive ? null : body.sleepingUntil > exp.tick ? 'sleeping' : intent ? goalWord(GOAL_BY_INTENT[intent.kind] ?? GOAL_NONE) : null;
+    const seen = exp.seenBy(id).sort((a, b) => a.distance - b.distance || a.id - b.id);
+    return {
+      id,
+      x: p.px + (p.x - p.px) * t,
+      y: p.py + (p.y - p.py) * t,
+      alive: body.alive,
+      hunger: tenth(body.needs.hunger),
+      rest: tenth(body.needs.rest),
+      safety: tenth(body.needs.safety),
+      social: tenth(body.needs.socialConnection),
+      health: tenth(body.health),
+      sick: body.sickUntil > exp.tick,
+      doing,
+      seenBy: seen.slice(0, SPEECH_HEARERS_CAP).map((h) => ({ id: h.id, distance: tenth(h.distance) })),
+      seenByTotal: seen.length,
+    };
   }
 
   /**
@@ -871,6 +1042,7 @@ export class SimHost {
     const hearers = exp.hearersOf(e).sort((a, b) => a.distance - b.distance || a.id - b.id);
     this.speechQueue.push({
       id: e.actorId,
+      ...(exp.people.has(e.actorId) ? { byPersonBody: true as const } : {}),
       x: e.x,
       y: e.y,
       to: addressed ? { x: addressed.x, y: addressed.y } : null,
@@ -878,7 +1050,11 @@ export class SimHost {
       speaker: e.actorId === OUTSIDE_SPEAKER_ID ? 'person' : e.actorId,
       speechAct: utt?.speechAct ?? 'unknown',
       text: typeof utt?.text === 'string' && utt.text.length > 0 ? utt.text : null,
-      hearers: hearers.slice(0, SPEECH_HEARERS_CAP).map((h) => ({ id: h.id, distance: Math.round(h.distance * 10) / 10 })),
+      hearers: hearers.slice(0, SPEECH_HEARERS_CAP).map((h) => ({
+        id: h.id,
+        distance: Math.round(h.distance * 10) / 10,
+        ...(h.person ? { person: true as const } : {}),
+      })),
       hearersTotal: hearers.length,
     });
   }
@@ -888,10 +1064,11 @@ export class SimHost {
     const day = Math.floor(e.tick / TICKS_PER_DAY) + 1;
     const utt = e.payload['utterance'] as { text?: string } | undefined;
     if (e.type === 'UtteranceSpoken' && utt?.text) {
-      const who = e.actorId === OUTSIDE_SPEAKER_ID ? 'you (outside the run)' : exp.nameOf(e.actorId);
+      const who = e.actorId === OUTSIDE_SPEAKER_ID ? 'you (outside the run)' : exp.people.has(e.actorId) ? YOUR_BODY : exp.nameOf(e.actorId);
       return { seq, day, kind: 'speech', who, whoId: e.actorId, text: utt.text };
     }
-    return { seq, day, kind: 'event', who: exp.nameOf(e.actorId), whoId: e.actorId, text: eventPhrase(e.type, e.payload) };
+    const who = exp.people.has(e.actorId) ? YOUR_BODY : exp.nameOf(e.actorId);
+    return { seq, day, kind: 'event', who, whoId: e.actorId, text: eventPhrase(e.type, e.payload) };
   }
 
   private emitDetail(): void {

@@ -33,7 +33,7 @@ import type {
   SocietyReport,
 } from '@yggdrasil/engine';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * What a being is DOING — the activity axis. Drawn as a shape (a glyph over the
@@ -167,6 +167,8 @@ export interface DeathMark {
 export interface SpeechHearer {
   id: number;
   distance: number;
+  /** Present when the hearer is the person's body in the run, not a being. */
+  person?: true;
 }
 
 /** Hearers listed per utterance, nearest first; `hearersTotal` says how many there were. */
@@ -178,18 +180,76 @@ export const SPEECH_HEARERS_CAP = 12;
  * (`Experiment.hearersOf`): the living beings in earshot, less the speaker.
  */
 export interface SpeechEvent {
-  /** The speaker's id: a being's, or the engine's `OUTSIDE_SPEAKER_ID` for the person. */
+  /** The speaker's id: a being's, the person's body's, or the engine's `OUTSIDE_SPEAKER_ID` for the person outside the run. */
   id: number;
+  /** Present when the speaker is the person's body in the run (`speaker` is then that body's entity id). */
+  byPersonBody?: true;
   x: number;
   y: number;
   to: { x: number; y: number } | null;
   tick: number;
+  /** A body's id, or 'person' for the person speaking from outside the run (no body). */
   speaker: number | 'person';
   speechAct: string;
   /** The words, or null when the utterance carried none. */
   text: string | null;
   hearers: SpeechHearer[];
   hearersTotal: number;
+}
+
+/**
+ * The person's body in the run, read off the run every frame it exists. Needs
+ * and health are the engine's own values (pressure 0 satisfied … 100
+ * desperate). `doing` is the body's current plan step (a `GOAL_WORDS` word),
+ * 'sleeping', or null with nothing to do.
+ */
+export interface PersonFrame {
+  id: number;
+  x: number;
+  y: number;
+  alive: boolean;
+  hunger: number;
+  rest: number;
+  safety: number;
+  social: number;
+  health: number;
+  sick: boolean;
+  doing: string | null;
+  /** The beings whose perception includes the body now (`Experiment.seenBy`), nearest first, run units; at most `SPEECH_HEARERS_CAP`. */
+  seenBy: SpeechHearer[];
+  seenByTotal: number;
+}
+
+/** What happened to or by the person's body, as the run reported it (its own event). */
+export interface PersonEvent {
+  tick: number;
+  type: string;
+  /** True when the body did it; false when it was done to the body (it was given something, attacked, …). */
+  byYou: boolean;
+  /** The event in words, e.g. "could not gather: too far". */
+  text: string;
+  /** Who else it involved (the giver or receiver of an item, …), if anyone. */
+  otherId: number | null;
+}
+
+/** A resource node's stock changed (an entity id from `WorldMessage.resources.ids`). */
+export interface NodeStockUpdate {
+  id: number;
+  stock: number;
+}
+
+/**
+ * One act for the person's body: the engine's `PersonIntent`, restated here so
+ * the protocol stays type-only. `text` carries the words for Speak.
+ */
+export interface PersonIntentWire {
+  kind: string;
+  x?: number;
+  y?: number;
+  targetId?: number;
+  objectKind?: string;
+  durationTicks?: number;
+  text?: string;
 }
 
 /** Who a being is related to and who it is bonded to — asked for, never streamed. */
@@ -346,6 +406,12 @@ export type SimCommand =
   | { kind: 'idea'; text: string; targetId: number }
   /** The person outside the run says `text` at (x, y) in run coordinates; heard by proximity. */
   | { kind: 'say'; text: string; x: number; y: number; targetId?: number }
+  /** The person enters the run as a body at (x, y), run coordinates. */
+  | { kind: 'enter'; x: number; y: number }
+  /** The person's body leaves the run. */
+  | { kind: 'leave' }
+  /** One act for the person's body, replacing what it was doing. */
+  | { kind: 'person'; intent: PersonIntentWire }
   | { kind: 'query'; reqId: number; request: QueryRequest }
   /** Frame rendered — the buffers come home for reuse. */
   | { kind: 'ack'; arrays: FrameArrays }
@@ -359,10 +425,13 @@ export interface ResourcePayload {
   count: number;
   pos: Float32Array;
   kind: Uint8Array;
+  /** Each node's entity id in the run (what Gather names), and its stock when the world was built. */
+  ids: Int32Array;
+  stock: Uint16Array;
 }
 
 export function resourceBuffers(r: ResourcePayload): ArrayBuffer[] {
-  return [r.pos.buffer, r.kind.buffer] as ArrayBuffer[];
+  return [r.pos.buffer, r.kind.buffer, r.ids.buffer, r.stock.buffer] as ArrayBuffer[];
 }
 
 export interface WorldMessage {
@@ -397,6 +466,12 @@ export interface FrameMessage {
   deaths: DeathMark[];
   /** Utterances since the last frame. */
   speech: SpeechEvent[];
+  /** The person's body, while there is one in the run. Its inventory travels in `inventories`. */
+  person: PersonFrame | null;
+  /** Events by or aimed at the person's body since the last frame. */
+  personEvents: PersonEvent[];
+  /** Resource-node stocks that changed since the last report (nodes that sprouted later are not included). */
+  nodeStock: NodeStockUpdate[];
   /**
    * 1 in full daylight, 0 in the dark of night. Full day covers exactly the
    * engine's own day (`isNight` is false); the dusk and dawn crossfades live
@@ -443,6 +518,8 @@ export type SimMessage =
   | FrameMessage
   | StatsMessage
   | { kind: 'detail'; id: number; detail: AgentDetail | null }
+  /** The run's answer to enter / leave / an act: whether it was accepted, and why not. */
+  | { kind: 'person-answer'; command: string; accepted: boolean; reason?: string }
   | { [K in keyof QueryResults]: { kind: 'query-result'; reqId: number; name: K; result: QueryResults[K] } }[keyof QueryResults]
   /** A query that can never be answered — the asker must not wait forever. */
   | { kind: 'query-failed'; reqId: number; message: string }

@@ -538,6 +538,73 @@ describe('SimHost — queries and selection', () => {
   });
 });
 
+describe('SimHost — the person as a body in the run', () => {
+  it('enters, acts through the run, hears the run answer, and leaves', () => {
+    const { host, port, clock } = boot('body', 2);
+    const exp = host.experiment!;
+    const world = port.last('world')!;
+    expect(world.resources.ids.length).toBe(world.resources.count);
+    expect(world.resources.stock.length).toBe(world.resources.count);
+
+    const o = exp.geography.origin;
+    let dx = 0;
+    while (exp.geography.isDeepWater(o.x + dx, o.y)) dx += 5;
+    const [being] = exp.agentIds as [number];
+    exp.relocate(being, o.x + dx, o.y);
+    host.handle({ kind: 'enter', x: o.x + dx + 1.5, y: o.y });
+    expect(port.last('person-answer')).toEqual({ kind: 'person-answer', command: 'enter', accepted: true });
+    host.handle({ kind: 'enter', x: o.x + dx, y: o.y });
+    expect(port.last('person-answer')).toMatchObject({ accepted: false, reason: 'already-in-the-world' });
+    const first = port.last('frame')!;
+    const pid = first.person!.id;
+    expect(exp.people.has(pid)).toBe(true);
+    expect(first.person).toMatchObject({ alive: true, x: o.x + dx + 1.5, y: o.y, doing: null });
+    expect(first.person!.seenBy).toEqual([{ id: being, distance: 1.5 }]);
+    expect(first.beings).toBe(2); // the person is not drawn as a being
+    expect([...first.arrays.ids.subarray(0, first.beings)]).not.toContain(pid);
+
+    // A tree out of reach: the command is taken, the run's body refuses it.
+    const tree = exp.resourceNodes().filter((n) => n.kind === 'tree' && n.stock > 1)
+      .sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[0]!;
+    const runFor = (pumps: number): void => {
+      host.handle({ kind: 'speed', mult: 30 });
+      host.handle({ kind: 'run', running: true });
+      for (let i = 0; i < pumps; i++) {
+        clock.advance(100);
+        host.pump();
+      }
+      host.handle({ kind: 'run', running: false });
+    };
+    host.handle({ kind: 'person', intent: { kind: 'Gather', targetId: tree.id } });
+    expect(port.last('person-answer')).toEqual({ kind: 'person-answer', command: 'Gather', accepted: true });
+    runFor(3);
+    const said = port.all('frame').flatMap((f) => f.personEvents);
+    expect(said.some((e) => e.byYou && e.type === 'IntentRejected' && e.text.startsWith('could not gather: too far'))).toBe(true);
+
+    // Beside it: one unit of wood in the run inventory, and the node's stock goes down on the wire.
+    exp.relocate(pid, tree.x + 1, tree.y);
+    host.handle({ kind: 'person', intent: { kind: 'Gather', targetId: tree.id } });
+    runFor(3);
+    const frames = port.all('frame');
+    expect(frames.flatMap((f) => f.inventories).filter((u) => u.id === pid).at(-1)?.items).toEqual({ wood: 1 });
+    expect(frames.flatMap((f) => f.nodeStock).filter((u) => u.id === tree.id).at(-1)?.stock).toBe(tree.stock - 1);
+
+    // Speech from the body is a body's utterance.
+    host.handle({ kind: 'person', intent: { kind: 'Speak', text: 'Hello.' } });
+    runFor(3);
+    const spoken = port.all('frame').flatMap((f) => f.speech).find((s) => s.speaker === pid);
+    expect(spoken).toMatchObject({ byPersonBody: true, text: 'Hello.' });
+    expect(port.all('stats').flatMap((s) => s.newFeed).some((l) => l.whoId === pid && l.who === 'you (your body in the run)')).toBe(true);
+
+    host.handle({ kind: 'leave' });
+    expect(port.last('person-answer')).toEqual({ kind: 'person-answer', command: 'leave', accepted: true });
+    expect(port.last('frame')!.person).toBeNull();
+    expect(exp.people.size).toBe(0);
+    host.handle({ kind: 'person', intent: { kind: 'Idle' } });
+    expect(port.last('person-answer')).toMatchObject({ accepted: false, reason: 'not-in-the-world' });
+  });
+});
+
 describe('SimHost — stats', () => {
   it('sends only the events since the last tick of the feed', () => {
     const { host, port, clock } = boot('feed', 40);

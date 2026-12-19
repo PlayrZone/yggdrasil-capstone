@@ -30,6 +30,22 @@ export interface VoxelResources {
   readonly count: number;
   readonly pos: Float32Array;
   readonly kind: Uint8Array;
+  /** Each node's entity id in the run, and its stock when the world was built (0 is drawn bare). */
+  readonly ids: Int32Array;
+  readonly stock: Uint16Array;
+}
+
+/** A resource node's stock changed in the run. */
+export interface VoxelNodeStock {
+  readonly id: number;
+  readonly stock: number;
+}
+
+/** The person's body as the run reports it, run-plane coordinates. */
+export interface VoxelPersonBody {
+  readonly x: number;
+  readonly y: number;
+  readonly alive: boolean;
 }
 
 /** One animal from a run frame, in run-plane coordinates. */
@@ -89,13 +105,9 @@ export interface VoxelViewState {
   readonly daylight: number;
   readonly windowBuilds: number;
   readonly lastWindowBuildMs: number | null;
-  /** The person's body in run coordinates, or null while observing. The run does not know about it. */
+  /** The person's body where the run last put it (run coordinates), or null when it has none in the run. */
   readonly person: { readonly x: number; readonly y: number } | null;
-  /** The person's walking speed, m/s of real time (not tied to the run's clock). */
-  readonly walkMPerS: number;
-  /** The person's speed with Shift held, m/s of real time. */
-  readonly runMPerS: number;
-  /** How far from the person's eyes a block may be edited, metres. */
+  /** How far from the body's eyes a block may be edited, metres (block edits are picture only). */
   readonly reachM: number;
 }
 
@@ -112,12 +124,15 @@ export interface VoxelViewHandle {
   readonly state: VoxelViewState;
   /** Ground (true scale, default) or the whole world squeezed (look only; leaves the world). */
   setViewMode(mode: VoxelViewMode): void;
-  /** Put a body for the person on the ground beside the followed being; switches to the ground view. */
-  enterWorld(): void;
-  leaveWorld(): void;
+  /** The person's body where the run says it is, or null; the view draws it there and never moves it. */
+  setPerson(person: VoxelPersonBody | null): void;
   readonly inWorld: boolean;
-  /** Walk input, each -1..1: forward = away from the camera, right = screen right; `fast` runs (Shift). Kept until changed. */
-  setMoveInput(forward: number, right: number, fast?: boolean): void;
+  /** A point `aheadM` from the body along the walk keys (forward = away from the camera, right = screen right), run coordinates; null without a body, in the overview, or with no key. */
+  moveTarget(forward: number, right: number, aheadM: number): { x: number; y: number } | null;
+  /** A resource node left-clicked while the person is in the run (its run id); returns an unsubscribe. */
+  onNodeClick(listener: (id: number) => void): () => void;
+  /** Stock changes from the run: a node at 0 is drawn as a bare stump block. */
+  setNodeStock(updates: readonly VoxelNodeStock[]): void;
   /** Show words above a speaker's body (a being's id, or the person) for a few seconds, while that body is in view. */
   say(speaker: number | 'person', text: string): void;
   setBeings(list: readonly VoxelBeing[]): void;

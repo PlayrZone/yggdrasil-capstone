@@ -90,6 +90,12 @@ export class SimRuntime implements RuntimeView, SocietyHost {
   readonly body: YggdrasilSystem;
   readonly minds = new Map<number, AgentMind>();
   readonly agentIds: number[] = [];
+  /**
+   * Bodies a person outside the run drives (`Interventions.embodyPerson`). A
+   * person's body is a `GahallianBody` like any being's, but it has no mind
+   * and is not in `agentIds`: the roster, reproduction and every report skip it.
+   */
+  readonly people = new Set<number>();
   /** Phase 2: which beings are CONSCIOUS (LLM-driven). Empty = pure reflex world. */
   readonly conscious = new Set<number>();
   /** Phase 2: each conscious being's latest first-person thought (observed only). */
@@ -350,12 +356,33 @@ export class SimRuntime implements RuntimeView, SocietyHost {
     // untouched and its refusal is an event the being remembers. The rest of
     // the plan is handed over exactly as before, and the body still validates
     // every step against physics.
-    const gate = this.minds.get(agentId)?.gate;
+    return this.handToBody(body, composed, this.minds.get(agentId)?.gate);
+  }
+
+  /**
+   * Steps 2 and 3 of `applyPlan`: the gate (when there is one), then this
+   * world's own argument fields, then the body. Shared with `applyPersonPlan`
+   * so a person's act meets its world exactly where a mind's does.
+   */
+  private handToBody(body: GahallianBody, composed: MindOutput['plan'], gate: WorldGate | undefined): WireIntent[] {
     const isPlace = this.edges.codec.isPlace;
     const admitted = gate ? composed.filter((intent) => gate.admitIntent(this.adapter, intent, isPlace)) : composed;
     const plan = encodePlan(this.edges.codec, admitted);
     this.body.setPlan(body, plan as unknown as BodyIntent[]);
     return plan;
+  }
+
+  /**
+   * Hand a person's act to its body, through the same lift → gate → encode as
+   * a mind's plan (`applyPlan`). The gate is the run's own (`gate`): a person's
+   * act comes from outside, like an authored event. Returns the plan the body
+   * now holds — empty when the gate refused the act — or null when `id` is not
+   * a living person.
+   */
+  applyPersonPlan(id: number, plan: MindOutput['plan']): WireIntent[] | null {
+    const body = this.agentBody(id);
+    if (!this.people.has(id) || !body?.alive) return null;
+    return this.handToBody(body, liftPlan(this.edges.codec, plan), this.gate);
   }
 
   // ─── Roster ───────────────────────────────────────────────────────────────

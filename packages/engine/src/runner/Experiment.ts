@@ -17,8 +17,9 @@ import type { MythReport } from '../analysis/myth.js';
 import type { SacredPlacesReport } from '../analysis/sacredPlaces.js';
 import type { ExperimentOptions } from './options.js';
 import { SimRuntime } from './Runtime.js';
-import { Interventions, hearersOf } from './Interventions.js';
-import type { Hearer } from './Interventions.js';
+import { Interventions, hearersOf, seenBy } from './Interventions.js';
+import type { Hearer, PersonCommandResult, PersonIntent } from './Interventions.js';
+import type { PersonLedgerEntry } from '../record/types.js';
 import { scenarioFor } from './Scenario.js';
 import type { BirthRecord, SettledView } from './RuntimeView.js';
 import type { WorldGeography } from '../world/geography.js';
@@ -297,6 +298,35 @@ export class Experiment {
   /** Who is in earshot of an utterance event right now (read only); see `hearersOf`. */
   hearersOf(event: SimEvent): Hearer[] {
     return hearersOf(this.rt, event);
+  }
+
+  /** A person enters the run as a body (no mind, not on the roster); see `Interventions.embodyPerson`. */
+  embodyPerson(at: { x: number; y: number; name?: string }): number | null {
+    return this.interventions.embodyPerson(at);
+  }
+
+  removePerson(id: number): boolean {
+    return this.interventions.removePerson(id);
+  }
+
+  /** One act for a person's body, through the same gate a mind's plan takes; see `Interventions.commandPerson`. */
+  commandPerson(id: number, intent: PersonIntent): PersonCommandResult {
+    return this.interventions.commandPerson(id, intent);
+  }
+
+  /** The bodies people drive in this run (entity ids). */
+  get people(): ReadonlySet<number> {
+    return this.rt.people;
+  }
+
+  /** The beings whose perception includes this person's body now, with distances (read only); see `seenBy`. */
+  seenBy(personId: number): Hearer[] {
+    return seenBy(this.rt, personId);
+  }
+
+  /** Every enter, leave and command of a person, in order, with ticks. */
+  personLog(): PersonLedgerEntry[] {
+    return this.rt.scaffold.personLog();
   }
 
   // ─── The instrument (reads a RuntimeView; never read back into the sim) ────

@@ -2,6 +2,7 @@ import {
   frameBuffers,
   PROTOCOL_VERSION,
   type FrameMessage,
+  type PersonIntentWire,
   type QueryRequest,
   type QueryResults,
   type SimCommand,
@@ -12,6 +13,13 @@ import {
 } from './protocol.js';
 
 type Listener<T> = (value: T) => void;
+
+/** The run's answer to enter, leave or one act of the person's body. */
+export interface PersonAnswer {
+  command: string;
+  accepted: boolean;
+  reason?: string;
+}
 type Unsubscribe = () => void;
 
 function emit<T>(set: Set<Listener<T>>, value: T): void {
@@ -80,6 +88,7 @@ export class SimClient {
   private readonly detailListeners = new Set<Listener<AgentDetail | null>>();
   private readonly worldListeners = new Set<Listener<WorldMessage>>();
   private readonly faultListeners = new Set<Listener<SimFault | null>>();
+  private readonly personListeners = new Set<Listener<PersonAnswer>>();
 
   private fault: SimFault | null = null;
   private lastDay = 0;
@@ -188,6 +197,25 @@ export class SimClient {
     this.post({ kind: 'say', text, x, y });
   }
 
+  /** The person enters the run as a body at (x, y), run coordinates; the answer comes through `onPersonAnswer`. */
+  enter(x: number, y: number): void {
+    this.post({ kind: 'enter', x, y });
+  }
+
+  leave(): void {
+    this.post({ kind: 'leave' });
+  }
+
+  /** One act for the person's body (MoveTo, Gather, Eat, Give, Speak, …). */
+  commandPerson(intent: PersonIntentWire): void {
+    this.post({ kind: 'person', intent });
+  }
+
+  onPersonAnswer(listener: Listener<PersonAnswer>): Unsubscribe {
+    this.personListeners.add(listener);
+    return () => this.personListeners.delete(listener);
+  }
+
   query<R extends QueryRequest>(request: R): Promise<QueryResults[R['name']]> {
     if (this.fault) return Promise.reject(new Error(this.fault.reason));
     const reqId = ++this.reqSeq;
@@ -285,6 +313,9 @@ export class SimClient {
         break;
       case 'world':
         emit(this.worldListeners, message);
+        break;
+      case 'person-answer':
+        emit(this.personListeners, { command: message.command, accepted: message.accepted, ...(message.reason !== undefined ? { reason: message.reason } : {}) });
         break;
       case 'query-result': {
         const waiter = this.pending.get(message.reqId);

@@ -1,7 +1,7 @@
 import type { SimEvent } from '../contract/types.js';
 import type { EventId } from '../contract/ids.js';
 import type { ObjectKind } from '../worlds/forager/types.js';
-import type { RunScaffoldSummary, ScaffoldEvent, ScaffoldKind, ScaffoldState } from './types.js';
+import type { PersonLedgerEntry, RunScaffoldSummary, ScaffoldEvent, ScaffoldKind, ScaffoldState } from './types.js';
 
 /** Per-being authored events kept for the record; older ones fall off. */
 const AUTHORED_EVENT_CAP = 16;
@@ -53,6 +53,17 @@ export class ScaffoldLedger {
   private readonly recipes: RunScaffoldSummary['seededRecipes'] = [];
   private readonly authored: RunScaffoldSummary['authoredEvents'] = [];
   private readonly ideas: RunScaffoldSummary['ideasGiven'] = [];
+  private readonly people: PersonLedgerEntry[] = [];
+
+  /** A person's body entered the run, left it, or was told to act — every entry with its tick, in order. */
+  person(entry: PersonLedgerEntry): void {
+    this.people.push(entry);
+  }
+
+  /** Everything a person did to the run, oldest first (copies). With the seed, enough to replay the run. */
+  personLog(): PersonLedgerEntry[] {
+    return this.people.map((e) => JSON.parse(JSON.stringify(e)) as PersonLedgerEntry);
+  }
 
   provisionedNeeds(ids: Iterable<number>, tick: number): void {
     for (const id of ids) {
@@ -149,6 +160,8 @@ export class ScaffoldLedger {
       authoredEvents: this.authored.map((e) => ({ ...e })),
       ideasGiven: this.ideas.map((i) => ({ ...i })),
       madeConscious: this.madeConsciousCount,
+      // Only when a person took part, so a person-less run's summary is the bytes it always was.
+      ...(this.people.length > 0 ? { people: this.personLog() } : {}),
     };
   }
 

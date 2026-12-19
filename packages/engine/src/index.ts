@@ -91,7 +91,8 @@ export type { ScaleReport, ScaleRow, ScenarioId } from './worlds/forager/scale.j
 // ── Experiment runner (headless sim host) ────────────────────────────────────
 export { Experiment, FORAGER_CONTINENT, TRUE_SCALE_CONTINENT } from './runner/Experiment.js';
 export type { ExperimentOptions, RecordingOptions, AgentInfo } from './runner/Experiment.js';
-export type { Hearer } from './runner/Interventions.js';
+export type { Hearer, PersonCommandResult, PersonIntent } from './runner/Interventions.js';
+export type { PersonLedgerEntry } from './record/types.js';
 export { scenarioFor, ForagerScenario, CONTINENT_ACTIVITY_RADIUS } from './runner/Scenario.js';
 export type { Scenario, ScenarioWorld, ActivitySettings, Demography } from './runner/Scenario.js';
 export { ContinentScenario } from './worlds/forager/continentScenario.js';

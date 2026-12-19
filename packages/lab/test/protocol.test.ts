@@ -123,8 +123,8 @@ describe('frame arrays', () => {
   });
 
   it('lists the resource buffers to transfer', () => {
-    const payload = { kinds: ['berryBush'], count: 1, pos: new Float32Array(2), kind: new Uint8Array(1) };
-    expect(new Set(resourceBuffers(payload)).size).toBe(2);
+    const payload = { kinds: ['berryBush'], count: 1, pos: new Float32Array(2), kind: new Uint8Array(1), ids: new Int32Array(1), stock: new Uint16Array(1) };
+    expect(new Set(resourceBuffers(payload)).size).toBe(4);
   });
 });
 

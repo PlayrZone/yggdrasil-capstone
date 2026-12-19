@@ -436,7 +436,19 @@ export interface RunScaffoldSummary {
   authoredEvents: { tick: number; type: EventId; actorId: number; witnesses: number }[];
   ideasGiven: { tick: number; text: string; reached: number }[];
   madeConscious: number;
+  /** What a person inside the run did, in order. Absent when no person took part. */
+  people?: PersonLedgerEntry[];
 }
+
+/**
+ * One thing a person did to the run (`Interventions.embodyPerson`,
+ * `removePerson`, `commandPerson`). `intent` is the act as commanded (before
+ * the gate); `accepted` says whether the body was handed it.
+ */
+export type PersonLedgerEntry =
+  | { tick: number; action: 'enter'; personId: number; x: number; y: number; name: string }
+  | { tick: number; action: 'leave'; personId: number }
+  | { tick: number; action: 'command'; personId: number; intent: Record<string, unknown>; accepted: boolean };
 
 /** A per-being intervention, as the ledger files it. */
 export interface ScaffoldEvent {

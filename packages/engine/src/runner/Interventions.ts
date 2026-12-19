@@ -1,8 +1,10 @@
-import { CRAFT_RECIPES } from '../body/index.js';
+import { CRAFT_RECIPES, createGahallianBody } from '../body/index.js';
+import type { GahallianBody } from '../body/GahallianBody.js';
+import { actionForCore } from '../contract/actions.js';
 import { emptyContext, heardEvent } from '../contract/adapter.js';
 import type { WorldGate } from '../contract/gate.js';
 import { OUTSIDE_SPEAKER_ID } from '../contract/types.js';
-import type { SimEvent, Utterance } from '../contract/types.js';
+import type { Intent, SimEvent, Traits, Utterance } from '../contract/types.js';
 import { utteranceText } from '../consciousness/schema.js';
 import { at } from '../worlds/forager/space.js';
 import type { Needs, ObjectKind } from '../worlds/forager/types.js';
@@ -51,21 +53,73 @@ function clampAuthoredDeltas(payload: Record<string, unknown>, gate: WorldGate):
 export interface Hearer {
   id: number;
   distance: number;
+  /** Present (true) when this is a person's body (`embodyPerson`), not a being. */
+  person?: true;
 }
+
+/** A person's body is a being's body with these traits: the middle of every scale. */
+const PERSON_TRAITS: Traits = { curiosity: 50, aggression: 50, compassion: 50, ambition: 50, loyalty: 50, riskTolerance: 50 };
+const PERSON_NAME = 'Person';
+const PERSON_NAME_MAX = 40;
+/** The fields of a person's act copied to the body as given (Speak builds its utterance from `text` instead). */
+const PERSON_FIELDS = ['x', 'y', 'targetId', 'objectKind', 'buildKind', 'durationTicks'] as const;
+
+/**
+ * One act for a person's body, in this world's own fields (as a model writes
+ * them). `kind` is an act of this world (`MoveTo`, `Gather`, `Eat`, …). For
+ * the act that carries speech, `text` is the words and `targetId` the one
+ * addressed, if any.
+ */
+export interface PersonIntent {
+  kind: string;
+  x?: number;
+  y?: number;
+  targetId?: number;
+  objectKind?: string;
+  buildKind?: string;
+  durationTicks?: number;
+  text?: string;
+}
+
+export type PersonCommandResult = { accepted: true } | { accepted: false; reason: string };
 
 /**
  * Who hears an utterance: the living beings the run's own perception puts in
  * range of where it was said (`PerceptionSystem.witnessesOf` — the same call
  * the event pipeline uses, so day and night radii apply), less the speaker,
- * and only those with a mind to remember it. Read only.
+ * and only those with a mind to remember it — or a person's body, flagged
+ * `person`. Read only.
  */
 export function hearersOf(rt: SimRuntime, event: SimEvent): Hearer[] {
   const out: Hearer[] = [];
   for (const id of rt.perception.witnessesOf(rt.world, event)) {
-    if (id === event.actorId || !rt.minds.has(id)) continue;
+    if (id === event.actorId) continue;
+    const person = rt.people.has(id);
+    if (!person && !rt.minds.has(id)) continue;
     const t = rt.agentEntity(id)?.components['Transform2D'] as { x: number; y: number } | undefined;
     if (!t) continue;
-    out.push({ id, distance: Math.hypot(t.x - event.x, t.y - event.y) });
+    const distance = Math.hypot(t.x - event.x, t.y - event.y);
+    out.push(person ? { id, distance, person: true } : { id, distance });
+  }
+  return out;
+}
+
+/**
+ * The beings whose perception includes a person's body right now: every
+ * living being with a mind within the perception radius of this tick — the
+ * radius each of them sees by (`PerceptionSystem.worldViewFor`), so the
+ * answer agrees with their world views. Empty for a dead or unknown person.
+ * Read only.
+ */
+export function seenBy(rt: SimRuntime, personId: number): Hearer[] {
+  const t = rt.people.has(personId) ? rt.positionOf(personId) : undefined;
+  if (!t || !rt.agentBody(personId)?.alive) return [];
+  const out: Hearer[] = [];
+  for (const entity of rt.world.spatial.within('GahallianBody', t.x, t.y, rt.perception.radius(rt.tick))) {
+    if (entity.id === personId || !rt.minds.has(entity.id)) continue;
+    if (!(entity.components['GahallianBody'] as GahallianBody).alive) continue;
+    const bt = entity.components['Transform2D'] as { x: number; y: number };
+    out.push({ id: entity.id, distance: Math.hypot(bt.x - t.x, bt.y - t.y) });
   }
   return out;
 }
@@ -195,6 +249,75 @@ export class Interventions {
     const hearers = hearersOf(rt, event);
     this.authorEvent(event);
     return hearers;
+  }
+
+  /**
+   * A person enters the run as a body: a `GahallianBody` made by the same
+   * constructor the beings are born with (middle traits, born now), at (x, y)
+   * clamped inside the world's wall. It has no mind and is not on the roster
+   * (`agentIds`); everything physical applies to it as to a being. Returns the
+   * entity id, or null for a position that is not a number or is deep water.
+   */
+  embodyPerson(at: { x: number; y: number; name?: string }): number | null {
+    const rt = this.rt;
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
+    const p = { x: at.x, y: at.y };
+    rt.geography.clamp(p);
+    if (rt.geography.isDeepWater(p.x, p.y)) return null;
+    const name = (typeof at.name === 'string' ? at.name.trim().slice(0, PERSON_NAME_MAX) : '') || PERSON_NAME;
+    const entity = rt.world.createEntity({
+      Transform2D: { x: p.x, y: p.y },
+      GahallianBody: createGahallianBody(name, { ...PERSON_TRAITS }, rt.tick),
+    });
+    rt.people.add(entity.id);
+    rt.scaffold.person({ tick: rt.tick, action: 'enter', personId: entity.id, x: p.x, y: p.y, name });
+    return entity.id;
+  }
+
+  /** The person's body leaves the run, living or dead; what it carried leaves with it. */
+  removePerson(id: number): boolean {
+    const rt = this.rt;
+    if (!rt.people.has(id)) return false;
+    rt.world.removeEntity(id);
+    rt.people.delete(id);
+    rt.scaffold.person({ tick: rt.tick, action: 'leave', personId: id });
+    return true;
+  }
+
+  /**
+   * One act for a person's body, replacing whatever it was doing. It goes
+   * through the same lift → gate → encode a mind's plan takes
+   * (`SimRuntime.applyPersonPlan`), so the body enforces the same ranges and
+   * preconditions, and a refusal there is an `IntentRejected` (or
+   * `GatherFailed`) event like any being's. Accepted means the body was handed
+   * the act, not that it will succeed. Every command is written to the
+   * scaffold ledger with its tick.
+   */
+  commandPerson(id: number, intent: PersonIntent): PersonCommandResult {
+    const rt = this.rt;
+    const body = rt.agentBody(id);
+    if (!rt.people.has(id) || !body) return { accepted: false, reason: 'not-a-person' };
+    if (!body.alive) return { accepted: false, reason: 'dead' };
+    const given: PersonIntent = { kind: String(intent.kind) };
+    for (const key of PERSON_FIELDS) if (intent[key] !== undefined) (given as unknown as Record<string, unknown>)[key] = intent[key];
+    if (intent.text !== undefined) given.text = String(intent.text);
+    const step: Record<string, unknown> = { kind: given.kind };
+    let refusal: string | null = null;
+    if (given.kind === actionForCore(rt.adapter, 'Say')?.id) {
+      // Cleaned exactly as a model's words are; the person's words are always 'inform'.
+      const text = utteranceText(given.text ?? '');
+      if (text === undefined) refusal = 'nothing-to-say';
+      const utterance: Utterance = { speechAct: 'inform', text: text ?? '' };
+      if (given.targetId !== undefined) utterance.targetId = given.targetId;
+      step['utterance'] = utterance;
+    } else {
+      for (const key of PERSON_FIELDS) if (given[key] !== undefined) step[key] = given[key];
+    }
+    const handed = refusal === null ? rt.applyPersonPlan(id, [step as unknown as Intent]) : null;
+    const accepted = handed !== null && handed.length > 0;
+    if (refusal === null && !accepted) refusal = 'not-an-act-of-this-world';
+    rt.scaffold.person({ tick: rt.tick, action: 'command', personId: id, intent: { ...given }, accepted });
+    return accepted ? { accepted: true } : { accepted: false, reason: refusal ?? 'refused' };
   }
 
   /**
