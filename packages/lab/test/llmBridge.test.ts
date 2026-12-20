@@ -8,12 +8,13 @@ import {
   foragerGroundAdapter,
   foragerGroundEdges,
   retryPrompt,
+  unknownMaterialsEdges,
 } from '@yggdrasil/engine';
 import type { SpaceCodec, ThinkInput } from '@yggdrasil/engine';
 
 const foragerPlaces = foragerEdges.codec;
 import { RateLimiter } from '../src/main/ipcGuards.js';
-import { RETRY_ERROR_MAX, llmComplete, placeAt, type CompletionBackend } from '../src/main/llmBridge.js';
+import { RETRY_ERROR_MAX, llmComplete, placeAt, resolveWorld, type CompletionBackend } from '../src/main/llmBridge.js';
 
 /**
  * Tests for the body of `llm:complete` — main's half of the consciousness
@@ -200,6 +201,37 @@ describe('llmComplete', () => {
     // A plain forager prompt named as the ground world does not match what that world builds.
     await expect(llmComplete(limiter(), () => backend, promptFor(input), input, foragerGroundAdapter.id)).rejects.toThrow('BAD_THINK_PROMPT');
     expect(backend.calls).toHaveLength(1);
+  });
+
+  /**
+   * A run with unknown materials names its world `<ground id>+unknown:<seed>`.
+   * Main rebuilds that world from the seed, so the renderer chooses only a seed
+   * the engine's pattern accepts; anything else is still an unknown world.
+   */
+  it('rebuilds an unknown-materials world from the seed in its id, and bills the prompt that world builds', async () => {
+    const backend = fakeBackend();
+    const edges = unknownMaterialsEdges(foragerGroundEdges, 'lab1');
+    const name = edges.adapter.kinds.at(-2)!.id; // the last material (the last kind is its source)
+    const input = thinkInput({ snapshot: { ...(thinkInput().snapshot as object), inventory: { [name]: 2 } } });
+    const prompt = buildThinkPrompt(decodeThinkInputPlaces(edges.codec, input), edges.adapter);
+    expect(prompt.user).toContain(name);
+    await expect(llmComplete(limiter(), () => backend, prompt, input, edges.adapter.id)).resolves.toBe('{"intent":{"kind":"Idle"}}');
+    expect(backend.calls[0]!.prompt).toEqual(prompt);
+    expect(resolveWorld(edges.adapter.id)?.adapter.kinds.map((k) => k.id)).toEqual(edges.adapter.kinds.map((k) => k.id));
+  });
+
+  it.each([
+    ['a seed the pattern refuses', `${foragerGroundAdapter.id}+unknown:has space`],
+    ['an empty seed', `${foragerGroundAdapter.id}+unknown:`],
+    ['a seed longer than 32', `${foragerGroundAdapter.id}+unknown:${'a'.repeat(33)}`],
+    ['the plain forager world as the base', `${foragerAdapter.id}+unknown:lab1`],
+    ['a base this build does not have', 'town-of-strangers+unknown:lab1'],
+  ])('refuses an unknown-materials id with %s as an unknown world, with no paid call', async (_name, worldId) => {
+    const backend = fakeBackend();
+    const input = thinkInput();
+    expect(resolveWorld(worldId)).toBeUndefined();
+    await expect(llmComplete(limiter(), () => backend, promptFor(input), input, worldId)).rejects.toThrow('BAD_THINK_PROMPT: unknown world');
+    expect(backend.calls).toHaveLength(0);
   });
 
   it('spends a token even on a refusal, so junk cannot be flooded through the validator', async () => {

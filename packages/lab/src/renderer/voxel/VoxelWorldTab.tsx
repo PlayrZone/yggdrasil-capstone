@@ -14,7 +14,19 @@ import {
   isNight,
 } from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
-import { GOAL_NONE, KIND_UNKNOWN, LAB_GROUND_MOVEMENT, goalWord, type AgentDetail, type MindRow, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
+import {
+  GOAL_NONE,
+  KIND_UNKNOWN,
+  LAB_GROUND_MOVEMENT,
+  goalWord,
+  type AgentDetail,
+  type DiscoveryWire,
+  type MindRow,
+  type PersonFrame,
+  type SpeechEvent,
+  type SpeechHearer,
+  type WorldMessage,
+} from '../sim/protocol.js';
 import { BeliefLists, ModelCallsStatus, useModelCalls } from '../MindViews.js';
 import { cadence, MIND_REFUSALS, modelControl, perMinuteText } from '../minds.js';
 import { mergeGround } from './groundCells.js';
@@ -235,6 +247,99 @@ function MindsSection(props: {
   );
 }
 
+/** How often the unknown-materials report is re-read from the run, ms. */
+const DISCOVERY_POLL_MS = 1000;
+/** The researcher control's label, word for word. */
+const REVEAL_LABEL = 'Reveal the hidden properties (researcher only — the beings never see this)';
+
+/** How many of a resource kind's nodes lie inside the view's window (the world message's positions). */
+function nodesInWindow(res: VoxelResources | null, kindName: string, w: { x0: number; y0: number; span: number } | null): number {
+  if (!res || !w) return 0;
+  const code = res.kinds.indexOf(kindName);
+  if (code < 0) return 0;
+  let n = 0;
+  for (let i = 0; i < res.count; i++) {
+    if (res.kind[i] !== code) continue;
+    const x = res.pos[i * 2]!;
+    const y = res.pos[i * 2 + 1]!;
+    if (x >= w.x0 && x <= w.x0 + w.span && y >= w.y0 && y <= w.y0 + w.span) n++;
+  }
+  return n;
+}
+
+/**
+ * The run's unknown materials: their names, how many of their nodes are in
+ * view, and what the engine's discovery report says each being has done with
+ * them and holds about them. The hidden table — what each one does when eaten,
+ * and whether a rule is true of it — comes from the worker only while the
+ * researcher control is on.
+ */
+function UnknownMaterialsSection(props: {
+  materials: readonly { name: string; source: string }[];
+  report: DiscoveryWire | null;
+  reveal: boolean;
+  onReveal: (on: boolean) => void;
+  inView: (source: string) => number;
+  nameOf: (id: number) => string;
+}): React.ReactElement {
+  const { report, reveal } = props;
+  const byMaterial = new Map(report?.materials.map((m) => [m.name, m]) ?? []);
+  return (
+    <div className="vcarried">
+      <b>Unknown materials in this run</b> — six kinds no being has met before. Their names are nonsense chosen by the run&apos;s
+      material seed and say nothing about them; the beings see only the names.
+      <ul>
+        {props.materials.map((m) => {
+          const r = byMaterial.get(m.name);
+          return (
+            <li key={m.name}>
+              <b>{m.name}</b> (its nodes: <code>{m.source}</code>) — <b>{props.inView(m.source)}</b> nodes in view of {r?.nodes ?? '?'} in the world
+              {reveal && r?.effect && (
+                <span className="vwarn"> · hidden: eating one relieves hunger by {r.effect.hungerRelief}
+                  {r.effect.sickTicks > 0 ? `, and sickens for ${r.effect.sickTicks} ticks` : ', and does not sicken'}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <label>
+        <input type="checkbox" checked={reveal} onChange={(e) => props.onReveal(e.target.checked)} /> {REVEAL_LABEL}
+      </label>
+      <p className="vnote">
+        <b>What the discovery report says</b> (the engine&apos;s, read from the run every {DISCOVERY_POLL_MS / 1000} s): for each being
+        (and your body) that has gathered or eaten one of these, or holds a rule or was told words naming one — the counts, the hunger
+        change those meals made, and the rules its own learners formed or it was told.{reveal ? ' Each rule is graded against the hidden table.' : ''}
+      </p>
+      {!report
+        ? <p className="vnote">not answered yet.</p>
+        : report.rows.length === 0
+          ? <p className="vnote">no being has touched, learned or been told anything about them yet.</p>
+          : (
+            <ul>
+              {report.rows.map((r) => (
+                <li key={`${r.id}:${r.material}`}>
+                  <b>{r.person ? 'your body' : props.nameOf(r.id)}</b> · {r.material}: gathered {r.gathered}, ate {r.eaten}
+                  {r.sickened > 0 && <>, fell sick after {r.sickened}</>}, hunger change from those meals {r.hungerChange}
+                  {r.toldInWords.length > 0 && <>, told about it in words {r.toldInWords.length}×</>}
+                  {r.rules.length > 0 && (
+                    <ul>
+                      {r.rules.map((k) => (
+                        <li key={k.ruleKey}>
+                          “{k.statement}” — {k.status}, from {k.origin}{k.testimonyFrom !== undefined ? ` (${props.nameOf(k.testimonyFrom)})` : ''},
+                          {' '}evidence {k.evidenceCount}, confidence {k.confidence.toFixed(2)}
+                          {reveal && k.truth !== undefined && <span className="vwarn"> · against the hidden table: {k.truth}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+    </div>
+  );
+}
+
 /**
  * The lab's own run, drawn on a Gahalla voxel world. Fed by the same sim-worker
  * frames as the World tab — no second simulation. Always mounted so it sees
@@ -293,8 +398,32 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
   const [inspected, setInspected] = useState<AgentDetail | null>(null);
   /** Who the person's Say is addressed to: null is everyone in earshot. */
   const [sayTo, setSayTo] = useState<number | null>(null);
+  /** This run's unknown materials by name (null: none), the discovery report as last answered, and the researcher control. */
+  const [unknown, setUnknown] = useState<WorldMessage['unknown']>(null);
+  const [discovery, setDiscovery] = useState<DiscoveryWire | null>(null);
+  const [reveal, setReveal] = useState(false);
 
   useEffect(() => { runningRef.current = running; }, [running]);
+
+  useEffect(() => {
+    if (!active || !unknown) {
+      setDiscovery(null);
+      return;
+    }
+    let live = true;
+    const read = (): void => {
+      client.query({ name: 'discovery', reveal }).then(
+        (d) => { if (live) setDiscovery(d); },
+        () => { if (live) setDiscovery(null); },
+      );
+    };
+    read();
+    const timer = setInterval(read, DISCOVERY_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [active, client, unknown, reveal]);
 
   useEffect(
     () =>
@@ -374,6 +503,9 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
         setInspectId(null);
         setSayTo(null);
         setMindNote(null);
+        setUnknown(w.unknown ?? null);
+        setDiscovery(null);
+        setReveal(false);
         viewRef.current?.setPerson(null);
         viewRef.current?.setStructures([]);
         viewRef.current?.setResources(w.resources);
@@ -694,7 +826,7 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
                 )}
               </span>
             ))}
-            {myKinds.length > 0 && <span className="vnote"> — the run hands an item only to a body within {CLASSIC_SCALE.giveRange} m; eating anything is allowed, only food relieves hunger</span>}
+            {myKinds.length > 0 && <span className="vnote"> — the run hands an item only to a body within {CLASSIC_SCALE.giveRange} m; eating anything is allowed; what it does is the run&apos;s to say</span>}
             <br />
             <b>Seen by</b> (the beings whose perception includes your body now — the run&apos;s answer):{' '}
             {p.seenBy.length === 0 ? 'no one' : p.seenBy.map((h) => `${nameOf(h.id)} at ${h.distance.toFixed(1)} m`).join(', ')}
@@ -765,6 +897,16 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
           hears it, but only that being remembers it as said to it; the others remember it as overheard. The list offers the beings that
           can see your body now.
         </p>
+        {unknown && (
+          <UnknownMaterialsSection
+            materials={unknown.materials}
+            report={discovery}
+            reveal={reveal}
+            onReveal={setReveal}
+            inView={(source) => nodesInWindow(resources.current, source, st?.window ?? null)}
+            nameOf={nameOf}
+          />
+        )}
         <MindsSection
           rows={minds.rows}
           mult={minds.mult}

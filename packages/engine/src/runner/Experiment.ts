@@ -25,6 +25,8 @@ import type { BirthRecord, SettledView } from './RuntimeView.js';
 import type { WorldGeography } from '../world/geography.js';
 import type { GroundCell } from '../world/GroundLayer.js';
 import * as instrument from './instrument/index.js';
+import { DiscoveryTally, discoveryReport } from './instrument/discovery.js';
+import type { DiscoveryReport } from './instrument/discovery.js';
 import type {
   AgentDetail,
   AgentInfo,
@@ -38,6 +40,7 @@ import type {
 export { FORAGER_CONTINENT, TRUE_SCALE_CONTINENT } from './options.js';
 export type { ExperimentOptions, RecordingOptions, ScenarioId } from './options.js';
 export type { AgentInfo } from './instrument/index.js';
+export type { DiscoveryReport, DiscoveryRow, DiscoveryRule } from './instrument/discovery.js';
 
 /**
  * The headless experiment host: composes the Body (world physics + bodies)
@@ -62,11 +65,19 @@ export type { AgentInfo } from './instrument/index.js';
 export class Experiment {
   private readonly rt: SimRuntime;
   private readonly interventions: Interventions;
+  /** Counts for the discovery report, from the run's events; only with unknown materials. */
+  private readonly discovery: DiscoveryTally | null = null;
 
   constructor(options: ExperimentOptions) {
     const scenario = scenarioFor(options);
     this.rt = new SimRuntime(options, scenario);
     this.interventions = new Interventions(this.rt);
+    const unknown = this.rt.unknownMaterials;
+    if (unknown) {
+      const tally = new DiscoveryTally(unknown);
+      this.rt.bus.on((e) => tally.observe(e));
+      this.discovery = tally;
+    }
   }
 
   // ─── The simulation ───────────────────────────────────────────────────────
@@ -434,5 +445,16 @@ export class Experiment {
 
   beliefBehavior(): BeliefBehaviorReport {
     return instrument.beliefBehavior(this.rt);
+  }
+
+  /**
+   * The researcher's report on the unknown materials (`unknownMaterials`), or null
+   * without them: the hidden table, and per body and material what it gathered,
+   * ate and suffered, the rules it holds about it (graded against the table) and
+   * what it was told. Read only. It contains the secret: never hand it to a mind.
+   */
+  discoveryReport(): DiscoveryReport | null {
+    const unknown = this.rt.unknownMaterials;
+    return unknown && this.discovery ? discoveryReport(this.rt, unknown, this.discovery, this.rt.people) : null;
   }
 }

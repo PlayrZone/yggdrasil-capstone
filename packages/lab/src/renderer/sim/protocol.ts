@@ -33,7 +33,7 @@ import type {
   SocietyReport,
 } from '@yggdrasil/engine';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /**
  * Whether the lab's runs walk by the ground (engine `groundMovement`: height and
@@ -308,6 +308,27 @@ export interface PersonIntentWire {
   text?: string;
 }
 
+/**
+ * The engine's discovery report on the unknown materials (`Experiment.discoveryReport`),
+ * as the worker sends it. Without `reveal` the worker strips everything taken
+ * from the hidden table: each material's `effect` and each rule's `truth` (its
+ * grade against the table) are then absent.
+ */
+export interface DiscoveryWire {
+  materials: { name: string; source: string; nodes: number; effect?: { hungerRelief: number; sickTicks: number } }[];
+  rows: {
+    id: number;
+    person: boolean;
+    material: string;
+    gathered: number;
+    eaten: number;
+    sickened: number;
+    hungerChange: number;
+    rules: { ruleKey: string; statement: string; status: string; origin: string; testimonyFrom?: number; evidenceCount: number; confidence: number; truth?: string }[];
+    toldInWords: { text: string; from: number; tick: number }[];
+  }[];
+}
+
 /** Who a being is related to and who it is bonded to — asked for, never streamed. */
 export interface TiesReport {
   id: number;
@@ -441,7 +462,9 @@ export type QueryRequest =
   | { name: 'ties'; id: number }
   | { name: 'analysis' }
   | { name: 'society' }
-  | { name: 'culture' };
+  | { name: 'culture' }
+  /** The unknown-materials report; `reveal` asks for the hidden table too (researcher only). */
+  | { name: 'discovery'; reveal: boolean };
 
 export interface QueryResults {
   detail: AgentDetail | null;
@@ -449,6 +472,8 @@ export interface QueryResults {
   analysis: AnalysisSnapshot;
   society: SocietyReport;
   culture: { culture: CultureReport; myth: MythReport };
+  /** Null when the run has no unknown materials. */
+  discovery: DiscoveryWire | null;
 }
 
 export type SimCommand =
@@ -457,7 +482,15 @@ export type SimCommand =
    * bridge. The run always has a shared ground; `groundBlockM` is its cell size
    * and block height in metres (the block view's), or null for the engine's default.
    */
-  | { kind: 'create'; seed: string; population: number; llm: { model: string } | null; groundBlockM: number | null }
+  | {
+      kind: 'create';
+      seed: string;
+      population: number;
+      llm: { model: string } | null;
+      groundBlockM: number | null;
+      /** The seed of the run's unknown materials (engine `unknownMaterials`); absent or null for none. */
+      unknownSeed?: string | null;
+    }
   | { kind: 'run'; running: boolean }
   | { kind: 'speed'; mult: number }
   /** Frames are only worth sending while something is drawing them. */
@@ -504,6 +537,8 @@ export interface WorldMessage {
   resources: ResourcePayload;
   /** The run's ground grid (metres): cell edge and block height. Its edits travel in frames. */
   ground: { cellSize: number; blockHeight: number } | null;
+  /** The run's unknown materials by name (and their nodes' kind names), or null without them. Names only — never the table. */
+  unknown: { seed: string; materials: { name: string; source: string }[] } | null;
 }
 
 export interface FrameMessage {

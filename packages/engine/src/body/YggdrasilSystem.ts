@@ -61,6 +61,15 @@ export const BLOCKED_TICKS_LIMIT = 20;
  */
 const SIDESTEP_TURNS: readonly number[] = [-Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2];
 
+/**
+ * The run's unknown materials as the body needs them (`worlds/forager/unknownMaterials.ts`):
+ * what a node of one gives, and what eating one does. The body is the only part of the run that reads this.
+ */
+export interface HiddenMaterials {
+  yieldOf(nodeKind: string): ObjectKind | undefined;
+  effectOf(kind: string): { readonly hungerRelief: number; readonly sickTicks: number } | undefined;
+}
+
 /** Hoisted so the per-agent, per-tick company query allocates nothing. */
 const IS_ALIVE = (entity: Entity): boolean =>
   (entity.components['GahallianBody'] as GahallianBody).alive;
@@ -111,6 +120,8 @@ export class YggdrasilSystem {
     private readonly ground: GroundLayer | null = null,
     /** `groundMovement`: walking obeys the ground and other bodies (needs `ground`). Off: the old straight step. */
     private readonly groundMovement = false,
+    /** The run's unknown materials (`unknownMaterials`), or null: then Gather and Eat are exactly as they always were. */
+    private readonly hidden: HiddenMaterials | null = null,
   ) {}
 
   /** Ground movement only. The tick a body last failed to walk and how many ticks in a row it has. */
@@ -394,7 +405,7 @@ export class YggdrasilSystem {
         }
         node.value.stock--;
         node.value.gatherCount++;
-        const yieldKind = NODE_YIELD[node.value.kind];
+        const yieldKind = this.hidden?.yieldOf(node.value.kind) ?? NODE_YIELD[node.value.kind];
         addItem(body.inventory, yieldKind, 1);
         // Food bushes hand out a seed every Nth gather — the physical fact
         // agriculture can be discovered from.
@@ -456,8 +467,10 @@ export class YggdrasilSystem {
         removeItem(body.inventory, kind, 1);
         // Nutritious foods relieve hunger; poisonous ones barely (and sicken);
         // eating non-food (clay, ore…) does nothing — all discoverable.
-        const sickening = SICKENING_FOODS.has(kind);
-        const relief = NUTRITIOUS_FOODS.has(kind) ? EAT_HUNGER_RELIEF : sickening ? 8 : 0;
+        // An unknown material's effect is the run's hidden table, read here and nowhere else in the run.
+        const hidden = this.hidden?.effectOf(kind);
+        const sickening = hidden ? hidden.sickTicks > 0 : SICKENING_FOODS.has(kind);
+        const relief = hidden ? hidden.hungerRelief : NUTRITIOUS_FOODS.has(kind) ? EAT_HUNGER_RELIEF : sickening ? 8 : 0;
         const before = body.needs.hunger;
         body.needs.hunger = clamp(body.needs.hunger - relief);
         bus.emit({
@@ -473,7 +486,7 @@ export class YggdrasilSystem {
           },
         });
         if (sickening) {
-          body.sickUntil = tick + SICKNESS_TICKS;
+          body.sickUntil = tick + (hidden ? hidden.sickTicks : SICKNESS_TICKS);
           body.needs.safety = clamp(body.needs.safety + SICK_SAFETY_HIT);
           bus.emit({
             tick,

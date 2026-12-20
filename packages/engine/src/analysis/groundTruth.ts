@@ -20,11 +20,25 @@ import type { ObjectKind } from '../worlds/forager/types.js';
  */
 export type RuleTruth = 'true' | 'false' | 'unverified';
 
-export function classifyRuleTruth(rule: KnowledgeRule): RuleTruth {
+/** A run's hidden eating table for its unknown materials (`worlds/forager/unknownMaterials.ts`). */
+export interface HiddenEffects {
+  effectOf(kind: string): { readonly sickTicks: number } | undefined;
+}
+
+/**
+ * `hidden`: the run's unknown-materials table, when it has one. Then "eating X is
+ * followed by sickness" about an unknown material X is graded against the table;
+ * every other rule is graded exactly as without it.
+ */
+export function classifyRuleTruth(rule: KnowledgeRule, hidden?: HiddenEffects): RuleTruth {
   switch (rule.kind) {
     case 'context-association':
       return contextTruth(rule);
     case 'succession':
+      if (hidden && rule.causeType === 'AteFood' && rule.effectType === 'BecameSick' && rule.causeObject !== undefined) {
+        const effect = hidden.effectOf(rule.causeObject);
+        if (effect) return effect.sickTicks > 0 ? 'true' : 'false';
+      }
       return successionTruth(rule);
     case 'outcome-association':
       return outcomeTruth(rule);

@@ -1,4 +1,12 @@
-import { buildThinkPrompt, decodeThinkInputPlaces, foragerEdges, foragerGroundEdges, retryPrompt } from '@yggdrasil/engine';
+import {
+  buildThinkPrompt,
+  decodeThinkInputPlaces,
+  foragerEdges,
+  foragerGroundEdges,
+  parseUnknownWorldId,
+  retryPrompt,
+  unknownMaterialsEdges,
+} from '@yggdrasil/engine';
 import type { SpaceCodec, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import { guardLlmComplete, type Check, type PlacePredicate, type RateLimiter, type ThinkPromptShape } from './ipcGuards.js';
 
@@ -26,9 +34,25 @@ const WORLDS: ReadonlyMap<string, WorldEdges> = new Map([
   [foragerGroundEdges.adapter.id, foragerGroundEdges],
 ]);
 
-/** The one place a renderer-supplied id becomes a world, or stays nothing. */
-function resolveWorld(worldId: unknown): WorldEdges | undefined {
-  return typeof worldId === 'string' ? WORLDS.get(worldId) : undefined;
+/**
+ * The one place a renderer-supplied id becomes a world, or stays nothing.
+ *
+ * A run with unknown materials (engine `unknownMaterials`) is the lab's ground
+ * world with six more kind NAMES, and its id is `<ground id>+unknown:<seed>`.
+ * That world is rebuilt here from the seed alone, by the same engine function
+ * the run used, so the only thing the renderer chooses is a seed the engine's
+ * pattern accepts (at most 32 of `A-Z a-z 0-9 _ -`); the names, and so the
+ * prompt main rebuilds and compares, follow from it. Only the ground world can
+ * carry them, because only it is what the lab's runs use. Nothing is cached, so
+ * a stream of seeds cannot grow main's memory.
+ */
+export function resolveWorld(worldId: unknown): WorldEdges | undefined {
+  if (typeof worldId !== 'string') return undefined;
+  const known = WORLDS.get(worldId);
+  if (known) return known;
+  const variant = parseUnknownWorldId(worldId);
+  if (!variant || variant.baseId !== foragerGroundEdges.adapter.id) return undefined;
+  return unknownMaterialsEdges(foragerGroundEdges, variant.seed);
 }
 
 const hasOwn = Object.prototype.hasOwnProperty;

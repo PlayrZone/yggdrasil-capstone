@@ -9,6 +9,7 @@ import { WildlifeSystem, createResourceNode, spawnGahallians, TICKS_PER_SEASON }
 import { mulberry32, hashSeed } from '../body/prng.js';
 import { foragerAdapter, foragerEdges, foragerGroundAdapter, foragerGroundEdges } from '../worlds/forager/adapter.js';
 import { ContinentScenario } from '../worlds/forager/continentScenario.js';
+import { UnknownMaterials, placeUnknownNodes, withUnknownMaterials } from '../worlds/forager/unknownMaterials.js';
 import { CONTINENT_TILE } from '../world/continent.js';
 import { CLASSIC_SCALE, classicGeography } from '../world/geography.js';
 import type { ActivityRegions } from '../world/activity.js';
@@ -63,6 +64,8 @@ export interface Scenario {
   build(world: World, tiles: ActivityRegions): ScenarioWorld;
   /** This world's tale-teller, bound to the host that knows beings' names. */
   narrator(host: NarrationHost): NarrativeAuthor;
+  /** The run's unknown materials and their hidden table (`unknownMaterials`); absent without the option. */
+  readonly unknownMaterials?: UnknownMaterials;
 }
 
 /**
@@ -111,6 +114,7 @@ const STATIC = { static: true } as const;
 export function scenarioFor(options: ExperimentOptions): Scenario {
   const agents = options.agentCount ?? 100;
   if (options.scenario === 'forager-continent') {
+    if (options.unknownMaterials) throw new Error('unknownMaterials is built for the classic world only');
     return new ContinentScenario(
       TRUE_SCALE_CONTINENT,
       options.seed,
@@ -119,7 +123,14 @@ export function scenarioFor(options: ExperimentOptions): Scenario {
       options.sharedGround === true,
     );
   }
-  return new ForagerScenario(FORAGER_CONTINENT, options.seed, agents, options.activityRadius, options.sharedGround === true);
+  return new ForagerScenario(
+    FORAGER_CONTINENT,
+    options.seed,
+    agents,
+    options.activityRadius,
+    options.sharedGround === true,
+    options.unknownMaterials?.seed,
+  );
 }
 
 const REPRO_COOLDOWN = TICKS_PER_SEASON; // a season between births
@@ -147,6 +158,7 @@ export class ForagerScenario implements Scenario {
   readonly terrain: TerrainField = { elevationBand };
   readonly demography = FORAGER_DEMOGRAPHY;
   readonly activity: ActivitySettings;
+  readonly unknownMaterials?: UnknownMaterials;
 
   constructor(
     readonly worldId: string,
@@ -157,10 +169,21 @@ export class ForagerScenario implements Scenario {
     activityRadius?: number,
     /** `ExperimentOptions.sharedGround`: the ground variant of the same world. */
     sharedGround = false,
+    /** `ExperimentOptions.unknownMaterials.seed`: absent = no unknown materials. */
+    unknownSeed?: string,
   ) {
     this.activity = { tileSize: CONTINENT_TILE, radius: activityRadius ?? Number.POSITIVE_INFINITY };
-    this.adapter = sharedGround ? foragerGroundAdapter : foragerAdapter;
-    this.edges = sharedGround ? foragerGroundEdges : foragerEdges;
+    const edges = sharedGround ? foragerGroundEdges : foragerEdges;
+    if (unknownSeed === undefined) {
+      this.adapter = sharedGround ? foragerGroundAdapter : foragerAdapter;
+      this.edges = edges;
+    } else {
+      const unknown = new UnknownMaterials(unknownSeed, edges.adapter);
+      const variant = withUnknownMaterials(edges, unknown);
+      this.unknownMaterials = unknown;
+      this.adapter = variant.adapter;
+      this.edges = variant;
+    }
   }
 
   narrator(host: NarrationHost): NarrativeAuthor {
@@ -264,6 +287,8 @@ export class ForagerScenario implements Scenario {
       this.geography,
       this.scale,
     );
+    // Last, from the option's own seed, so every entity above keeps its id and place.
+    if (this.unknownMaterials) placeUnknownNodes(world, this.unknownMaterials, this.geography);
     return { founders, wildlife };
   }
 }

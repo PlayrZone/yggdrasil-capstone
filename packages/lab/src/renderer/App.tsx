@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UNKNOWN_SEED_PATTERN } from '@yggdrasil/engine';
 import { SimClient, type SimFault } from './sim/client.js';
 import { SPEED_PRESETS, type SpeedPreset } from './sim/presets.js';
 import type { AgentDetail, FeedItem, QueryRequest, QueryResults, StatsMessage, WorldMessage } from './sim/protocol.js';
@@ -353,6 +354,10 @@ export function App(): React.ReactElement {
   const [tab, setTab] = useState<Tab>('world');
   const [seed, setSeed] = useState('genesis-01');
   const [agentCount, setAgentCount] = useState(150);
+  /** Unknown materials in the next world (off by default), and their own seed. */
+  const [unknownOn, setUnknownOn] = useState(false);
+  const [unknownSeed, setUnknownSeed] = useState('materials-01');
+  const unknownSeedOk = UNKNOWN_SEED_PATTERN.test(unknownSeed);
   const [speedIdx, setSpeedIdx] = useState(3); // 30× (4 min/day) — motion is clearly visible; 1× stays for calm watching
   const [running, setRunning] = useState(false);
   const [idea, setIdea] = useState('');
@@ -756,8 +761,8 @@ export function App(): React.ReactElement {
     setFollowing(false);
     setTiesOn(false);
     client.setSpeed(SPEED_PRESETS[speedIdx]!.mult);
-    client.createWorld(seed, agentCount, llm.hasKey ? { model: llm.model } : null, RUN_GROUND_BLOCK_M);
-  }, [client, seed, agentCount, llm, speedIdx]);
+    client.createWorld(seed, agentCount, llm.hasKey ? { model: llm.model } : null, RUN_GROUND_BLOCK_M, unknownOn && unknownSeedOk ? unknownSeed : null);
+  }, [client, seed, agentCount, llm, speedIdx, unknownOn, unknownSeed, unknownSeedOk]);
 
   const restart = useCallback(() => {
     client.restart();
@@ -1006,9 +1011,19 @@ export function App(): React.ReactElement {
           <section className="controls">
             <div className="row">
               <button className={running ? 'danger' : 'go'} disabled={!!fault} onClick={() => setRunning((r) => !r)}>{running ? 'Pause' : 'Run'}</button>
-              <button onClick={newWorld} disabled={!!fault}>New world</button>
+              <button onClick={newWorld} disabled={!!fault || (unknownOn && !unknownSeedOk)}>New world</button>
             </div>
             <label>Seed<input value={seed} onChange={(e) => setSeed(e.target.value)} disabled={running} /></label>
+            <label>
+              <input type="checkbox" checked={unknownOn} disabled={running} onChange={(e) => setUnknownOn(e.target.checked)} />
+              Unknown materials in the next world (six unfamiliar kinds, each with a hidden effect when eaten)
+            </label>
+            {unknownOn && (
+              <label>Their seed (separate from the world&apos;s)
+                <input value={unknownSeed} maxLength={32} onChange={(e) => setUnknownSeed(e.target.value)} disabled={running} />
+                {!unknownSeedOk && <span className="vwarn"> 1–32 letters, digits, _ or -</span>}
+              </label>
+            )}
             <label>Population: {agentCount}
               <input type="range" min={2} max={256} step={2} value={agentCount} disabled={running} onChange={(e) => setAgentCount(Number(e.target.value))} />
             </label>

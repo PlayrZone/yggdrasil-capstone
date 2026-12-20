@@ -11,6 +11,7 @@ import {
   encodeThinkInputPlaces,
   foragerGroundEdges,
   parseMindOutput,
+  unknownMaterialsEdges,
 } from '@yggdrasil/engine';
 import type { IMindBackend, IntentKind, SimEvent, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import {
@@ -41,6 +42,7 @@ import {
   wildlifeCapacity,
   type AgentDetail,
   type DeathMark,
+  type DiscoveryWire,
   type FeedItem,
   type FrameArrays,
   type GroundCellWire,
@@ -484,7 +486,7 @@ export class SimHost {
   private dispatch(cmd: SimCommand): void {
     switch (cmd.kind) {
       case 'create':
-        this.create(cmd.seed, cmd.population, cmd.llm, cmd.groundBlockM);
+        this.create(cmd.seed, cmd.population, cmd.llm, cmd.groundBlockM, cmd.unknownSeed ?? null);
         break;
       case 'run':
         this.running = cmd.running;
@@ -616,16 +618,26 @@ export class SimHost {
 
   // ── world lifecycle ────────────────────────────────────────────────────────
 
-  private create(seed: string, population: number, llm: { model: string } | null, groundBlockM: number | null): void {
+  private create(
+    seed: string,
+    population: number,
+    llm: { model: string } | null,
+    groundBlockM: number | null,
+    unknownSeed: string | null,
+  ): void {
     this.dispose();
     // Both lab scenarios — classic and continent — are the forager continent,
     // and the lab's runs share one ground, so the forager-with-ground adapter is
-    // the one the engine will compose prompts from. When the lab offers a second
-    // world this must come from that run's own scenario.
-    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, foragerGroundEdges, seed) : null;
+    // the one the engine will compose prompts from — with the unknown materials'
+    // names added when the run has them (the same function the engine's scenario
+    // uses, so the id main is sent names this run's world). When the lab offers a
+    // second world this must come from that run's own scenario.
+    const edges = unknownSeed === null ? foragerGroundEdges : unknownMaterialsEdges(foragerGroundEdges, unknownSeed);
+    this.backend = llm ? new ProxyMindBackend(llm.model, this.port, edges, seed) : null;
     const exp = new Experiment({
       seed,
       agentCount: population,
+      ...(unknownSeed === null ? {} : { unknownMaterials: { seed: unknownSeed } }),
       sharedGround: true,
       // Whether every body's walk obeys that ground and the other bodies (engine `groundMovement`).
       ...(LAB_GROUND_MOVEMENT ? { groundMovement: true } : {}),
@@ -674,7 +686,9 @@ export class SimHost {
       this.sentStock.set(n.id, stock[i]!);
     }
     const resources = { kinds: kinds.names(), count: nodes.length, pos, kind, ids, stock };
-    this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources, ground: exp.groundGrid }, resourceBuffers(resources));
+    const report = exp.discoveryReport();
+    const unknown = unknownSeed !== null && report ? { seed: unknownSeed, materials: report.materials.map((m) => ({ name: m.name, source: m.source })) } : null;
+    this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources, ground: exp.groundGrid, unknown }, resourceBuffers(resources));
     this.scanStructures();
     this.emitFrame(this.now());
     this.emitStats();
@@ -1294,6 +1308,36 @@ export class SimHost {
       case 'culture':
         this.port.post({ kind: 'query-result', reqId, name: 'culture', result: { culture: exp.culture(), myth: exp.myth() } });
         break;
+      case 'discovery':
+        this.port.post({ kind: 'query-result', reqId, name: 'discovery', result: discoveryWire(exp, request.reveal) });
+        break;
     }
   }
+}
+
+/**
+ * The engine's discovery report for the tab. Unless `reveal`, everything taken
+ * from the hidden table — each material's effect and each rule's grade — is left
+ * out here, in the worker, so it never reaches the page.
+ */
+export function discoveryWire(exp: Experiment, reveal: boolean): DiscoveryWire | null {
+  const report = exp.discoveryReport();
+  if (!report) return null;
+  return {
+    materials: report.materials.map((m) => ({ name: m.name, source: m.source, nodes: m.nodes, ...(reveal ? { effect: { ...m.effect } } : {}) })),
+    rows: report.rows.map((r) => ({
+      id: r.id,
+      person: r.person,
+      material: r.material,
+      gathered: r.gathered,
+      eaten: r.eaten,
+      sickened: r.sickened,
+      hungerChange: r.hungerChange,
+      rules: r.rules.map((k) => {
+        const { truth, ...rest } = k;
+        return reveal ? { ...rest, truth } : { ...rest };
+      }),
+      toldInWords: r.toldInWords.map((t) => ({ ...t })),
+    })),
+  };
 }

@@ -608,6 +608,54 @@ describe('SimHost — the person as a body in the run', () => {
     expect(port.last('person-answer')).toMatchObject({ accepted: false, reason: 'not-in-the-world' });
   });
 
+  it('builds a run with unknown materials from their own seed; the page gets names, and the table only when revealed', () => {
+    const port = new Recorder();
+    const clock = fakeClock();
+    const host = new SimHost(port, clock.now);
+    host.handle({ kind: 'create', seed: 'unknown-lab', population: 2, llm: null, groundBlockM: null, unknownSeed: 'lab1' });
+    const exp = host.experiment!;
+    const world = port.last('world')!;
+    const truth = exp.discoveryReport()!;
+    expect(world.unknown).toEqual({ seed: 'lab1', materials: truth.materials.map((m) => ({ name: m.name, source: m.source })) });
+    expect(world.resources.kinds).toEqual(expect.arrayContaining(truth.materials.map((m) => m.source)));
+    expect(JSON.stringify(world.unknown)).not.toMatch(/effect|hungerRelief|sickTicks/);
+
+    // The person eats one of each material, so the report has rows and rules to grade.
+    const o = exp.geography.origin;
+    let dx = 0;
+    while (exp.geography.isDeepWater(o.x + dx, o.y)) dx += 5;
+    host.handle({ kind: 'enter', x: o.x + dx, y: o.y });
+    const pid = port.last('frame')!.person!.id;
+    exp.grantItems(pid, Object.fromEntries(truth.materials.map((m) => [m.name, 1])), 'add');
+    host.handle({ kind: 'speed', mult: 30 });
+    host.handle({ kind: 'run', running: true });
+    for (const m of truth.materials) {
+      host.handle({ kind: 'person', intent: { kind: 'Eat', objectKind: m.name } });
+      for (let i = 0; i < 3; i++) {
+        clock.advance(100);
+        host.pump();
+      }
+    }
+    host.handle({ kind: 'run', running: false });
+
+    const ask = (reveal: boolean): unknown => {
+      host.handle({ kind: 'query', reqId: reveal ? 2 : 1, request: { name: 'discovery', reveal } });
+      const r = port.last('query-result')!;
+      expect(r).toMatchObject({ reqId: reveal ? 2 : 1, name: 'discovery' });
+      return r.result;
+    };
+    const hidden = ask(false) as { materials: object[]; rows: { person: boolean; eaten: number }[] };
+    expect(hidden.rows.filter((r) => r.person && r.eaten === 1)).toHaveLength(6);
+    expect(JSON.stringify(hidden)).not.toMatch(/"effect"|"truth"|hungerRelief|sickTicks/);
+    const shown = ask(true) as { materials: { effect: object }[] };
+    expect(shown.materials.map((m) => m.effect)).toEqual(truth.materials.map((m) => m.effect));
+
+    // A run without them says so, and has no report.
+    host.handle({ kind: 'create', seed: 'unknown-lab', population: 2, llm: null, groundBlockM: null });
+    expect(port.last('world')!.unknown).toBeNull();
+    expect(ask(false)).toBeNull();
+  });
+
   it('runs on a shared ground of the asked block size; frames carry every edited cell first, then the changes', () => {
     const port = new Recorder();
     const clock = fakeClock();

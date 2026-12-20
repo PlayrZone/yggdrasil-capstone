@@ -13,6 +13,7 @@ import {
 import { ActivityRegions, TiledEntities } from '../world/activity.js';
 import type { BodyScale, WorldGeography } from '../world/geography.js';
 import { GroundLayer } from '../world/GroundLayer.js';
+import type { UnknownMaterials } from '../worlds/forager/unknownMaterials.js';
 import { AgentMind } from '../agent/AgentMind.js';
 import { CognitionLog } from '../scheduler/CognitionLog.js';
 import { CognitionScheduler } from '../scheduler/CognitionScheduler.js';
@@ -91,6 +92,9 @@ export class SimRuntime implements RuntimeView, SocietyHost {
   readonly body: YggdrasilSystem;
   /** The run's own ground edits (`ExperimentOptions.sharedGround`), or null when it keeps none. */
   readonly ground: GroundLayer | null;
+  /** The run's unknown materials and their hidden table (`unknownMaterials`), or null. Read by the body and the
+   *  researcher's discovery report, never by a mind. */
+  readonly unknownMaterials: UnknownMaterials | null;
   readonly minds = new Map<number, AgentMind>();
   readonly agentIds: number[] = [];
   /**
@@ -179,7 +183,15 @@ export class SimRuntime implements RuntimeView, SocietyHost {
       : null;
     this.perception = new PerceptionSystem(scenario.terrain, this.scale, this.ground);
     if (options.groundMovement && !this.ground) throw new Error('groundMovement requires sharedGround');
-    this.body = new YggdrasilSystem(this.perception, this.geography, this.scale, this.ground, options.groundMovement === true);
+    this.unknownMaterials = scenario.unknownMaterials ?? null;
+    this.body = new YggdrasilSystem(
+      this.perception,
+      this.geography,
+      this.scale,
+      this.ground,
+      options.groundMovement === true,
+      this.unknownMaterials,
+    );
     this.narrator = scenario.narrator(this);
     if (mindBackend) {
       this.cognitionLog = new CognitionLog();

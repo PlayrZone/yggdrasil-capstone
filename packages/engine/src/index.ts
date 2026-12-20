@@ -268,6 +268,16 @@ export type {
 export { NEED_PRESSING, NEED_CRITICAL } from './worlds/forager/types.js';
 export { foragerAdapter, foragerEdges, foragerWorld, foragerGroundAdapter, foragerGroundEdges } from './worlds/forager/adapter.js';
 export type { ForagerEdges } from './worlds/forager/adapter.js';
+export {
+  UnknownMaterials,
+  UNKNOWN_MATERIAL_COUNT,
+  UNKNOWN_SEED_PATTERN,
+  parseUnknownWorldId,
+  unknownMaterialsEdges,
+  unknownWorldId,
+} from './worlds/forager/unknownMaterials.js';
+export type { EatEffect, UnknownMaterial } from './worlds/forager/unknownMaterials.js';
+export type { DiscoveryReport, DiscoveryRow, DiscoveryRule } from './runner/Experiment.js';
 export { FORAGER_ACTIONS, FORAGER_GROUND_ACTIONS } from './worlds/forager/actions.js';
 export { FORAGER_KINDS } from './worlds/forager/kinds.js';
 // This world's plane, and the two ways in and out of one of its places. A host

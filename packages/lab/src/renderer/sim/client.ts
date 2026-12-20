@@ -190,11 +190,18 @@ export class SimClient {
    * that no longer exists. So a new world gets a new worker, and the old one is
    * terminated, which is the only way this process actually reclaims it.
    */
-  createWorld(seed: string, population: number, llm: { model: string } | null, groundBlockM: number | null = null): void {
+  createWorld(
+    seed: string,
+    population: number,
+    llm: { model: string } | null,
+    groundBlockM: number | null = null,
+    /** The seed of the run's unknown materials, or null for a run without them. */
+    unknownSeed: string | null = null,
+  ): void {
     if (this.disposed) return;
     if (this.worldOnWorker) this.respawn('NEW_WORLD');
     this.worldOnWorker = true;
-    this.post({ kind: 'create', seed, population, llm, groundBlockM });
+    this.post({ kind: 'create', seed, population, llm, groundBlockM, unknownSeed });
   }
 
   setRunning(running: boolean): void {

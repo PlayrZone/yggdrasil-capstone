@@ -85,6 +85,15 @@ export interface ExperimentOptions {
    * are unaffected either way. Not in `RunFlags` or the recording manifest.
    */
   conversation?: boolean;
+  /**
+   * Milestone 6, M02 foundation: six materials that exist nowhere else, with
+   * names and hidden eating effects drawn from `seed` (its own, not the run's;
+   * 1-32 letters, digits, - or _), placed as nodes across every region of the
+   * classic world (`worlds/forager/unknownMaterials.ts`). The body alone applies
+   * the effects; the adapter declares only the names. Classic world only.
+   * Absent (default) = nothing changes. Not in `RunFlags` or the recording manifest.
+   */
+  unknownMaterials?: { seed: string };
   /** Wall-clock source for cognition latency, supplied by the host. Purely
    * observational — nothing in the sim reads it, so it cannot affect
    * determinism. Tests inject a fake; omitted = the real clock. */
