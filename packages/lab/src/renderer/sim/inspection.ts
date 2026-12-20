@@ -175,11 +175,65 @@ export class InteractionRecord {
   }
 }
 
-/** Each body's latest decision records, and how many it has had in all. */
+/** The run's decision records kept for export hold at most this many; past it the oldest is dropped and counted. */
+export const DECISION_RECORD_CAP = 100_000;
+/** The run's transcript kept for export holds at most this many utterances; past it the oldest is dropped and counted. */
+export const CONVERSATION_RECORD_CAP = 100_000;
+
+/** A list that keeps the newest `cap` entries and counts the ones it dropped. */
+export class CappedLog<T> {
+  private readonly entries: T[] = [];
+  private oldest = 0;
+  private droppedCount = 0;
+
+  constructor(readonly cap: number) {}
+
+  add(entry: T): void {
+    if (this.entries.length < this.cap) {
+      this.entries.push(entry);
+    } else {
+      this.entries[this.oldest] = entry;
+      this.oldest = (this.oldest + 1) % this.cap;
+      this.droppedCount++;
+    }
+  }
+
+  get size(): number {
+    return this.entries.length;
+  }
+
+  get dropped(): number {
+    return this.droppedCount;
+  }
+
+  /** Every held entry, oldest first. */
+  all(): T[] {
+    return [...this.entries.slice(this.oldest), ...this.entries.slice(0, this.oldest)];
+  }
+}
+
+/** One utterance of the run, as the lab labels it (for export). */
+export interface ConversationLine {
+  tick: number;
+  day: number;
+  /** The speaker's entity id; the person outside the run is the engine's outside-speaker id. */
+  speakerId: number;
+  /** 'model' (words its language model wrote), 'built-in policy', 'person (body in the run)' or 'person (outside the run)'. */
+  source: 'model' | 'built-in policy' | 'person (body in the run)' | 'person (outside the run)';
+  speechAct: string;
+  targetId: number | null;
+  words: string | null;
+  /** Who was in earshot when it was said (the run's own perception), nearest first. */
+  hearers: { id: number; distance: number; person?: true }[];
+}
+
+/** Each body's latest decision records, and how many it has had in all; and every record of the run, for export (capped). */
 export class DecisionBook {
   private readonly byBody = new Map<number, { total: number; kept: DecisionRecord[] }>();
+  readonly everyRecord = new CappedLog<DecisionRecord>(DECISION_RECORD_CAP);
 
   observe(record: DecisionRecord): void {
+    this.everyRecord.add(record);
     let entry = this.byBody.get(record.beingId);
     if (!entry) {
       entry = { total: 0, kept: [] };

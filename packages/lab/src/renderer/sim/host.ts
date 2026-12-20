@@ -3,17 +3,23 @@ import {
   CLASSIC_SCALE,
   CLIMB_LIMIT_BLOCKS,
   DROP_LIMIT_BLOCKS,
+  ENGINE_VERSION,
   Experiment,
+  JournaledBackend,
   OUTSIDE_SPEAKER_ID,
   TICKS_PER_DAY,
   TICKS_PER_SEASON,
   TICKS_PER_YEAR,
+  buildRunSave,
   encodeThinkInputPlaces,
   foragerGroundEdges,
   parseMindOutput,
+  parseRunSave,
+  replayRun,
+  saveCheckOf,
   unknownMaterialsEdges,
 } from '@yggdrasil/engine';
-import type { IMindBackend, IntentKind, SimEvent, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
+import type { IMindBackend, IntentKind, ReplayResult, SimEvent, ThinkInput, ThinkPrompt, WorldEdges } from '@yggdrasil/engine';
 import {
   ACT_DANGER,
   ACT_DRINKING,
@@ -45,6 +51,7 @@ import {
   type AgentDetail,
   type DeathMark,
   type DiscoveryWire,
+  type ExportFile,
   type FeedItem,
   type FrameArrays,
   type GroundCellWire,
@@ -56,13 +63,14 @@ import {
   type PersonEvent,
   type PersonFrame,
   type QueryRequest,
+  type QueryResults,
   type SimCommand,
   type SimMessage,
   type SpeechEvent,
   type StructureUpdate,
   type TiesReport,
 } from './protocol.js';
-import { DecisionBook, InteractionRecord } from './inspection.js';
+import { CappedLog, CONVERSATION_RECORD_CAP, DecisionBook, InteractionRecord, type ConversationLine } from './inspection.js';
 
 /**
  * Wall-clock time model (unchanged from the in-thread clock it replaces): at 1×
@@ -251,8 +259,44 @@ function personPhrase(e: SimEvent): string {
   return eventPhrase(e.type, e.payload);
 }
 
-/** Unsaid model-written lines kept per being for `takeWords` (a plan that was replaced never says its lines). */
+/** Unsaid model-written lines kept per being for `take` (a plan that was replaced never says its lines). */
 const MODEL_WORDS_KEPT = 32;
+
+/**
+ * Per being, the words its language model wrote that it has not yet said,
+ * oldest first (at most MODEL_WORDS_KEPT), from every reply the run received —
+ * live, or replayed in a restore (`JournaledBackend`'s reply hook).
+ */
+export class ModelWords {
+  private readonly byBeing = new Map<number, string[]>();
+
+  constructor(private readonly adapter: WorldEdges['adapter']) {}
+
+  /** A reply came back for this being: keep the words of its utterances, read exactly as the engine reads them. */
+  note(being: number, raw: string): void {
+    try {
+      const said = parseMindOutput(raw, this.adapter).utterances;
+      const words = (this.byBeing.get(being) ?? []).concat(said.flatMap((u) => (typeof u.text === 'string' && u.text.length > 0 ? [u.text] : [])));
+      this.byBeing.set(being, words.slice(-MODEL_WORDS_KEPT));
+    } catch {
+      // Not a reply the engine will accept; the engine says so and falls back.
+    }
+  }
+
+  /**
+   * Whether this being saying `text` now is saying words its language model
+   * wrote and has not yet said. Asked once per utterance, as it is spoken: a
+   * match is used up, so a model's line marks one utterance and a later
+   * built-in line with the same words is not taken for it.
+   */
+  take(being: number, text: string): boolean {
+    const words = this.byBeing.get(being);
+    const at = words ? words.indexOf(text) : -1;
+    if (at < 0) return false;
+    words!.splice(at, 1);
+    return true;
+  }
+}
 
 /**
  * The renderer-side mind backend, moved into the worker. It is pure transport:
@@ -263,9 +307,7 @@ const MODEL_WORDS_KEPT = 32;
  */
 export class ProxyMindBackend implements IMindBackend {
   private seq = 0;
-  private readonly pending = new Map<number, { being: number; resolve: (text: string) => void; reject: (e: Error) => void }>();
-  /** Per being, words its model wrote that it has not yet said, oldest first (at most MODEL_WORDS_KEPT). */
-  private readonly modelWords = new Map<number, string[]>();
+  private readonly pending = new Map<number, { resolve: (text: string) => void; reject: (e: Error) => void }>();
 
   constructor(
     readonly modelId: string,
@@ -277,21 +319,6 @@ export class ProxyMindBackend implements IMindBackend {
     /** The run's seed, carried to main's call log. */
     private readonly seed = '',
   ) {}
-
-  /**
-   * Whether this being saying `text` now is saying words its language model
-   * wrote — an utterance of one of its replies that parsed, read exactly as the
-   * engine reads it, and not yet said. Asked once per utterance, as it is
-   * spoken: a match is used up, so a model's line marks one utterance and a
-   * later built-in line with the same words is not taken for it.
-   */
-  takeWords(being: number, text: string): boolean {
-    const words = this.modelWords.get(being);
-    const at = words ? words.indexOf(text) : -1;
-    if (at < 0) return false;
-    words!.splice(at, 1);
-    return true;
-  }
 
   /**
    * Both halves go on the wire: the exact messages the engine composed, and the
@@ -312,8 +339,7 @@ export class ProxyMindBackend implements IMindBackend {
     const reqId = ++this.seq;
     const sent = encodeThinkInputPlaces(this.world.codec, input);
     return new Promise<string>((resolve, reject) => {
-      // A malformed input still goes out (main refuses it, naming the field), so the being is read defensively.
-      this.pending.set(reqId, { being: (input as Partial<ThinkInput>).snapshot?.id ?? -1, resolve, reject });
+      this.pending.set(reqId, { resolve, reject });
       this.port.post({ kind: 'llm-request', reqId, prompt, input: sent, worldId: this.world.adapter.id, seed: this.seed });
     });
   }
@@ -322,19 +348,8 @@ export class ProxyMindBackend implements IMindBackend {
     const waiter = this.pending.get(reqId);
     if (!waiter) return; // a reply for a disposed world
     this.pending.delete(reqId);
-    if (error !== undefined) {
-      waiter.reject(new Error(error));
-      return;
-    }
-    const raw = text ?? '';
-    try {
-      const said = parseMindOutput(raw, this.world.adapter).utterances;
-      const words = (this.modelWords.get(waiter.being) ?? []).concat(said.flatMap((u) => (typeof u.text === 'string' && u.text.length > 0 ? [u.text] : [])));
-      this.modelWords.set(waiter.being, words.slice(-MODEL_WORDS_KEPT));
-    } catch {
-      // Not a reply the engine will accept; the engine says so and falls back.
-    }
-    waiter.resolve(raw);
+    if (error !== undefined) waiter.reject(new Error(error));
+    else waiter.resolve(text ?? '');
   }
 
   /** Fail everything in flight — the world they were thinking for is gone. */
@@ -385,6 +400,16 @@ function eventPhrase(type: string, payload: Record<string, unknown>): string {
 export class SimHost {
   private exp: Experiment | null = null;
   private backend: ProxyMindBackend | null = null;
+  /** The run's model backend as the engine sees it: `backend` (or nothing, in a restore without a key) with every call written down, for saves. */
+  private journal: JournaledBackend | null = null;
+  private words: ModelWords | null = null;
+  /** Every utterance of the run, labelled as the lab labels it, for export (capped). */
+  private conversation = new CappedLog<ConversationLine>(CONVERSATION_RECORD_CAP);
+  /** While a restore replays: every command but cancel, dispose, acks and model results waits for it. */
+  private restoring = false;
+  private restoreCancelled = false;
+  /** Bumped by every dispose, so a replay whose world was dropped stops and installs nothing. */
+  private worldToken = 0;
   private running = false;
   private speedMult = 1;
   private framesOn = true;
@@ -491,6 +516,10 @@ export class SimHost {
   }
 
   private dispatch(cmd: SimCommand): void {
+    if (this.restoring && !['restore-cancel', 'dispose', 'ack', 'llm-result', 'speed', 'frames'].includes(cmd.kind)) {
+      if (cmd.kind === 'query') this.port.post({ kind: 'query-failed', reqId: cmd.reqId, message: 'RESTORING' });
+      return;
+    }
     switch (cmd.kind) {
       case 'create':
         this.create(cmd.seed, cmd.population, cmd.llm, cmd.groundBlockM, cmd.unknownSeed ?? null);
@@ -551,6 +580,12 @@ export class SimHost {
         break;
       case 'mind':
         this.mindCommand(cmd.id);
+        break;
+      case 'restore':
+        void this.restore(cmd.save, cmd.llm);
+        break;
+      case 'restore-cancel':
+        this.restoreCancelled = true;
         break;
       case 'dispose':
         this.dispose();
@@ -633,14 +668,11 @@ export class SimHost {
     unknownSeed: string | null,
   ): void {
     this.dispose();
-    // Both lab scenarios — classic and continent — are the forager continent,
-    // and the lab's runs share one ground, so the forager-with-ground adapter is
-    // the one the engine will compose prompts from — with the unknown materials'
-    // names added when the run has them (the same function the engine's scenario
-    // uses, so the id main is sent names this run's world). When the lab offers a
-    // second world this must come from that run's own scenario.
-    const edges = unknownSeed === null ? foragerGroundEdges : unknownMaterialsEdges(foragerGroundEdges, unknownSeed);
+    const edges = edgesFor(unknownSeed);
     this.backend = llm ? new ProxyMindBackend(llm.model, this.port, edges, seed) : null;
+    const words = new ModelWords(edges.adapter);
+    this.words = words;
+    this.journal = llm && this.backend ? new JournaledBackend(llm.model, this.backend, [], (being, raw) => words.note(being, raw)) : null;
     const exp = new Experiment({
       seed,
       agentCount: population,
@@ -653,14 +685,21 @@ export class SimHost {
       // Reflex beings are untouched by it.
       conversation: true,
       ...(groundBlockM !== null ? { groundCellSize: groundBlockM, groundBlockHeight: groundBlockM } : {}),
-      ...(this.backend ? { mindBackend: this.backend } : {}),
+      ...(this.journal ? { mindBackend: this.journal } : {}),
     });
-    this.exp = exp;
+    this.journal?.attachClock(exp);
+    this.watch(exp);
+    this.announce(exp);
+  }
+
+  /** What the run is told and kept of as it goes: speech, the person's events, interactions, decisions. */
+  private watch(exp: Experiment): void {
     // Utterances are taken as they happen: who heard one is a question about
     // where everyone stood at that moment, which a later scan cannot answer.
     exp.bus.on((e) => {
       if (e.type === 'UtteranceSpoken') {
         this.classifySpeech(exp, e);
+        this.recordLine(exp, e);
         this.queueSpeech(exp, e);
       }
       const pid = this.personId;
@@ -668,6 +707,13 @@ export class SimHost {
       this.interactions.observe(e);
     });
     exp.onDecision((record) => this.decisions.observe(record));
+  }
+
+  /** Make `exp` the live world and tell the UI about it (a new world, or a verified restore). */
+  private announce(exp: Experiment): void {
+    this.exp = exp;
+    this.speechQueue = []; // a restore's replay said these; they are not news
+    this.personEventQueue = [];
     this.animalKinds = new KindCodec(); // a new world names its own wildlife
     this.accumulator = 0;
     this.lastPump = 0;
@@ -696,16 +742,80 @@ export class SimHost {
     }
     const resources = { kinds: kinds.names(), count: nodes.length, pos, kind, ids, stock };
     const report = exp.discoveryReport();
-    const unknown = unknownSeed !== null && report ? { seed: unknownSeed, materials: report.materials.map((m) => ({ name: m.name, source: m.source })) } : null;
-    this.port.post({ kind: 'world', seed, population, backend: exp.backendLabel, resources, ground: exp.groundGrid, unknown }, resourceBuffers(resources));
+    const options = exp.createdOptions();
+    const unknownSeed = options.unknownMaterials?.seed;
+    const unknown = unknownSeed !== undefined && report ? { seed: unknownSeed, materials: report.materials.map((m) => ({ name: m.name, source: m.source })) } : null;
+    const population = options.agentCount ?? exp.agentIds.length;
+    this.port.post({ kind: 'world', seed: exp.seed, population, backend: exp.backendLabel, resources, ground: exp.groundGrid, unknown }, resourceBuffers(resources));
     this.scanStructures();
     this.emitFrame(this.now());
     this.emitStats();
   }
 
+  /**
+   * Restore a save: a fresh run from its options, replayed to its tick with its
+   * recorded inputs and model replies (`replayRun`; the model is never called
+   * during the replay), then compared with the saved fingerprint. Only a
+   * verified run becomes the world; a refused or cancelled one is dropped.
+   */
+  private async restore(raw: unknown, llm: { model: string } | null): Promise<void> {
+    this.dispose();
+    const token = this.worldToken;
+    const read = parseRunSave(raw);
+    if (!read.ok) {
+      this.port.post({ kind: 'restore-result', result: { status: 'refused', expected: null, got: null, problems: [read.reason] } });
+      return;
+    }
+    const save = read.save;
+    const edges = edgesFor(save.options.unknownMaterials?.seed ?? null);
+    const proxy = llm && save.model ? new ProxyMindBackend(llm.model, this.port, edges, save.options.seed) : null;
+    const words = new ModelWords(edges.adapter);
+    this.backend = proxy;
+    this.words = words;
+    this.restoring = true;
+    this.restoreCancelled = false;
+    let result: ReplayResult;
+    try {
+      result = await replayRun(save, {
+        live: proxy,
+        onReply: (being, text) => words.note(being, text),
+        attach: (exp) => this.watch(exp),
+        onProgress: (done, total) => {
+          if (token === this.worldToken) this.port.post({ kind: 'restore-progress', done, total });
+        },
+        cancelled: () => token !== this.worldToken || this.restoreCancelled,
+      });
+    } catch (e) {
+      result = { status: 'refused', expected: save.check, got: null, problems: [`the replay failed: ${e instanceof Error ? e.message : String(e)}`] };
+    }
+    if (token !== this.worldToken) return; // this world was dropped while it replayed
+    this.restoring = false;
+    if (result.status !== 'verified') {
+      this.dispose();
+      this.port.post({ kind: 'restore-result', result: result.status === 'cancelled' ? result : { status: 'refused', expected: result.expected, got: result.got, problems: result.problems } });
+      return;
+    }
+    const exp = result.exp;
+    this.journal = result.backend;
+    for (const input of save.inputs) if (input.kind === 'person' && input.entry.action === 'enter') this.personBodies.add(input.entry.personId);
+    const pid = [...exp.people][0];
+    if (pid !== undefined) {
+      const at = exp.world.getEntity(pid)!.components['Transform2D'] as { x: number; y: number };
+      this.personId = pid;
+      this.personAt = { x: at.x, y: at.y, px: at.x, py: at.y };
+    }
+    this.announce(exp);
+    this.port.post({ kind: 'restore-result', result: { status: 'verified', tick: exp.tick, modelDriven: [...exp.conscious].sort((a, b) => a - b), liveModel: proxy !== null } });
+  }
+
   private dispose(): void {
+    this.worldToken++;
+    this.restoring = false;
     this.backend?.abort();
     this.backend = null;
+    this.journal = null;
+    this.words = null;
+    this.conversation = new CappedLog<ConversationLine>(CONVERSATION_RECORD_CAP);
     this.exp = null;
     this.running = false;
     this.tracks.clear();
@@ -936,9 +1046,27 @@ export class SimHost {
    */
   private classifySpeech(exp: Experiment, e: SimEvent): void {
     const text = (e.payload['utterance'] as { text?: unknown } | undefined)?.text;
-    if (typeof text === 'string' && this.backend && exp.conscious.has(e.actorId) && this.backend.takeWords(e.actorId, text)) {
+    if (typeof text === 'string' && this.words && exp.conscious.has(e.actorId) && this.words.take(e.actorId, text)) {
       this.modelSpoken.add(e);
     }
+  }
+
+  /** One utterance into the run's transcript for export, labelled as the feed labels it. */
+  private recordLine(exp: Experiment, e: SimEvent): void {
+    const utt = e.payload['utterance'] as { speechAct?: string; text?: string; targetId?: number } | undefined;
+    const source: ConversationLine['source'] =
+      e.actorId === OUTSIDE_SPEAKER_ID ? 'person (outside the run)' : exp.people.has(e.actorId) ? 'person (body in the run)' : this.byModel(e) ? 'model' : 'built-in policy';
+    const hearers = exp.hearersOf(e).sort((a, b) => a.distance - b.distance || a.id - b.id);
+    this.conversation.add({
+      tick: e.tick,
+      day: Math.floor(e.tick / TICKS_PER_DAY) + 1,
+      speakerId: e.actorId,
+      source,
+      speechAct: utt?.speechAct ?? 'unknown',
+      targetId: typeof utt?.targetId === 'number' ? utt.targetId : null,
+      words: typeof utt?.text === 'string' && utt.text.length > 0 ? utt.text : null,
+      hearers: hearers.map((h) => ({ id: h.id, distance: Math.round(h.distance * 10) / 10, ...(h.person ? { person: true as const } : {}) })),
+    });
   }
 
   /** Whether a being's utterance was words its language model wrote (`classifySpeech`). */
@@ -1385,8 +1513,153 @@ export class SimHost {
       case 'discovery':
         this.port.post({ kind: 'query-result', reqId, name: 'discovery', result: discoveryWire(exp, request.reveal) });
         break;
+      case 'save':
+        void this.saveRun(exp, reqId, request.host);
+        break;
+      case 'export':
+        this.port.post({ kind: 'query-result', reqId, name: 'export', result: { files: this.exportFiles(exp, request.reveal, request.host) } });
+        break;
     }
   }
+
+  /** Pause, let any model think in flight land (it lands at this tick), then write the save. */
+  private async saveRun(exp: Experiment, reqId: number, host: string): Promise<void> {
+    this.running = false;
+    this.emitStats();
+    const settled = await exp.settleCognition(SAVE_SETTLE_MS);
+    if (exp !== this.exp) {
+      this.port.post({ kind: 'query-failed', reqId, message: 'NO_WORLD' });
+      return;
+    }
+    let result: QueryResults['save'];
+    if (!settled) {
+      result = { ok: false, reason: `a model think did not land within ${SAVE_SETTLE_MS / 1000} s; try again` };
+    } else {
+      try {
+        const save = buildRunSave(exp, this.journal, host);
+        result = { ok: true, content: JSON.stringify(save), tick: save.tick };
+      } catch (e) {
+        result = { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      }
+    }
+    this.port.post({ kind: 'query-result', reqId, name: 'save', result });
+  }
+
+  /**
+   * The run's experimental data as plain files, each named and described in the
+   * manifest. The hidden table of the unknown materials goes ONLY in its own file
+   * and only when `reveal`; every other file is built without it.
+   */
+  private exportFiles(exp: Experiment, reveal: boolean, host: string): ExportFile[] {
+    const jsonl = (rows: readonly unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length > 0 ? '\n' : '');
+    const files: ExportFile[] = [];
+    const described: { name: string; what: string; entries: number; cap?: number; dropped?: number }[] = [];
+    const add = (name: string, what: string, content: string, entries: number, capped?: { cap: number; dropped: number }): void => {
+      files.push({ name, content });
+      described.push({ name, what, entries, ...(capped ?? {}) });
+    };
+    const decisions = this.decisions.everyRecord;
+    add('decisions.jsonl', 'One decision record per line: every plan handed to a body (built-in policy, model, policy after a model failure, or the person), with the needs, goals and plan at that moment. Oldest first.', jsonl(decisions.all()), decisions.size, { cap: decisions.cap, dropped: decisions.dropped });
+    const interactions = this.interactions.all();
+    add('interactions.jsonl', 'One physical act or refusal per line (Gather, Dig, Place, Eat, Give, …), with the engine\'s reason when refused. Oldest first.', jsonl(interactions), interactions.length, { cap: this.interactions.cap, dropped: this.interactions.dropped });
+    const lines = this.conversation;
+    add('conversation.jsonl', 'One utterance per line: tick, speaker, who was in earshot, the words, and who produced them (model, built-in policy, or the person) as the lab labels them.', jsonl(lines.all()), lines.size, { cap: lines.cap, dropped: lines.dropped });
+    const ground = exp.groundEdits().map((c) => ({ x: c.x, y: c.y, dug: c.dug, placed: [...c.placed] }));
+    const grid = exp.groundGrid;
+    add('ground-edits.jsonl', `One edited ground cell per line, as it is now: cell indices x, y (${grid ? `cell ${grid.cellSize} m, block ${grid.blockHeight} m` : 'no shared ground'}), blocks dug, blocks placed bottom first.`, jsonl(ground), ground.length);
+    const personLog = exp.personLog();
+    add('person-log.jsonl', 'Every enter, leave and command of the person\'s body, in order, with ticks and whether the run accepted the command.', jsonl(personLog), personLog.length);
+    const beings = this.beingsNow(exp);
+    add('beings.json', 'Every body now in the run (beings and the person\'s body): alive, model-driven, needs, health, inventory, knowledge rules with status and origin, testimony, and things told in words.', JSON.stringify(beings, null, 1), beings.length);
+    const report = discoveryWire(exp, false);
+    let hiddenTable = 'this run has no unknown materials';
+    if (report) {
+      add('discovery.json', 'The discovery report of the unknown materials without the hidden table: per body and material what it gathered, ate and suffered, the rules it holds and what it was told.', JSON.stringify(report, null, 1), report.rows.length);
+      if (reveal) {
+        const full = discoveryWire(exp, true)!;
+        add(HIDDEN_TABLE_FILE, 'RESEARCHER ONLY: the discovery report with the hidden table (each material\'s effect when eaten) and each rule graded against it.', JSON.stringify(full, null, 1), full.materials.length);
+        hiddenTable = `included only in ${HIDDEN_TABLE_FILE} (the reveal control was on at export)`;
+      } else {
+        hiddenTable = 'withheld: the reveal control was off at export, so no file contains it';
+      }
+    }
+    const calls = this.journal?.calls ?? null;
+    const manifest = {
+      format: 'yggdrasil-run-export',
+      version: 1,
+      writtenBy: host,
+      engineVersion: ENGINE_VERSION,
+      run: {
+        seed: exp.seed,
+        options: exp.createdOptions(),
+        model: exp.backendLabel === 'reflex' ? null : exp.backendLabel,
+        ticksCovered: { from: 0, to: exp.tick },
+        day: exp.day(),
+        fingerprintAtExport: saveCheckOf(exp),
+      },
+      modelCalls: calls
+        ? `${calls.length} model request(s) were sent from this run to the lab's call guard (${calls.filter((c) => c.reply !== undefined).length} came back with a reply). The prompts and replies are in the lab's call log, not here.`
+        : exp.backendLabel === 'reflex'
+          ? 'this run was built without a model: no model calls'
+          : 'not recorded here',
+      hiddenTable,
+      files: described,
+    };
+    files.unshift({ name: 'manifest.json', content: JSON.stringify(manifest, null, 1) });
+    return files;
+  }
+
+  /** Every body in the run now, for export. */
+  private beingsNow(exp: Experiment): unknown[] {
+    const ids = [...exp.agentIds, ...[...this.personBodies].filter((id) => exp.agentBody(id) !== undefined)];
+    return ids.map((id) => {
+      const body = exp.agentBody(id)!;
+      const mind = exp.minds.get(id);
+      const knowledge = mind
+        ? mind.knowledge.all().map((k) => ({
+            statement: k.statement,
+            ruleKey: k.ruleKey,
+            status: k.status,
+            origin: k.origin,
+            confidence: k.confidence,
+            evidenceCount: k.evidenceCount,
+            contradictionCount: k.contradictionCount,
+            testimonyFrom: k.testimonyFrom ?? null,
+          }))
+        : null;
+      const inventory: Record<string, number> = {};
+      for (const [kind, count] of Object.entries(body.inventory)) if (count) inventory[kind] = count;
+      return {
+        id,
+        person: this.personBodies.has(id),
+        alive: body.alive,
+        modelDriven: exp.conscious.has(id),
+        needs: { ...body.needs },
+        health: body.health,
+        inventory,
+        knowledge,
+        testimony: knowledge ? knowledge.filter((k) => k.origin === 'testimony') : null,
+        toldInWords: mind ? mind.told() : null,
+      };
+    });
+  }
+}
+
+/** How long a save waits for model thinks in flight to land. */
+const SAVE_SETTLE_MS = 30_000;
+/** The only export file that may hold the hidden table of the unknown materials. */
+export const HIDDEN_TABLE_FILE = 'HIDDEN-TABLE.researcher-only.json';
+
+/**
+ * Both lab scenarios — classic and continent — are the forager continent, and
+ * the lab's runs share one ground, so the forager-with-ground adapter is the one
+ * the engine will compose prompts from — with the unknown materials' names added
+ * when the run has them (the same function the engine's scenario uses, so the id
+ * main is sent names this run's world). When the lab offers a second world this
+ * must come from that run's own scenario.
+ */
+function edgesFor(unknownSeed: string | null): WorldEdges {
+  return unknownSeed === null ? foragerGroundEdges : unknownMaterialsEdges(foragerGroundEdges, unknownSeed);
 }
 
 /**

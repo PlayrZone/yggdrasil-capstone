@@ -347,7 +347,15 @@ function UnknownMaterialsSection(props: {
  * every name update from the start of a run; the terrain is only built the
  * first time the tab is opened, and nothing is drawn while it is hidden.
  */
-export function VoxelWorldTab({ client, active, running, hasKey }: { client: SimClient; active: boolean; running: boolean; hasKey: boolean }): React.ReactElement {
+export function VoxelWorldTab({ client, active, running, hasKey, reveal, onReveal: setReveal }: {
+  client: SimClient;
+  active: boolean;
+  running: boolean;
+  hasKey: boolean;
+  /** The researcher's reveal control (held by the app, which turns it off on every new world; export reads it too). */
+  reveal: boolean;
+  onReveal: (on: boolean) => void;
+}): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<VoxelViewHandle | null>(null);
@@ -402,7 +410,6 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
   /** This run's unknown materials by name (null: none), the discovery report as last answered, and the researcher control. */
   const [unknown, setUnknown] = useState<WorldMessage['unknown']>(null);
   const [discovery, setDiscovery] = useState<DiscoveryWire | null>(null);
-  const [reveal, setReveal] = useState(false);
 
   useEffect(() => { runningRef.current = running; }, [running]);
 
@@ -506,7 +513,6 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
         setMindNote(null);
         setUnknown(w.unknown ?? null);
         setDiscovery(null);
-        setReveal(false);
         viewRef.current?.setPerson(null);
         viewRef.current?.setStructures([]);
         viewRef.current?.setResources(w.resources);

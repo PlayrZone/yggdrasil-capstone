@@ -5,6 +5,7 @@ import {
   type PersonIntentWire,
   type QueryRequest,
   type QueryResults,
+  type RestoreOutcome,
   type SimCommand,
   type SimMessage,
   type StatsMessage,
@@ -40,6 +41,9 @@ function beingOf(input: unknown): number | null {
   const id = typeof snapshot === 'object' && snapshot !== null ? (snapshot as { id?: unknown }).id : undefined;
   return typeof id === 'number' ? id : null;
 }
+
+/** A restore's progress, or how it ended. */
+export type RestoreEvent = { progress: { done: number; total: number } } | { result: RestoreOutcome };
 
 /** The run's answer to enter, leave or one act of the person's body. */
 export interface PersonAnswer {
@@ -118,6 +122,7 @@ export class SimClient {
   private readonly personListeners = new Set<Listener<PersonAnswer>>();
   private readonly mindListeners = new Set<Listener<MindAnswer>>();
   private readonly callListeners = new Set<Listener<ModelCallReport>>();
+  private readonly restoreListeners = new Set<Listener<RestoreEvent>>();
   private calls: ModelCallReport = { status: null, lastFailure: null };
 
   private fault: SimFault | null = null;
@@ -241,6 +246,29 @@ export class SimClient {
 
   leave(): void {
     this.post({ kind: 'leave' });
+  }
+
+  /**
+   * Restore a save (the file main read and checked) on a fresh worker: the run is
+   * replayed and compared with the save's fingerprint. Progress and the outcome
+   * come through `onRestore`. `llm` is where model thinks go after a verified
+   * restore, never during the replay.
+   */
+  restoreWorld(save: unknown, llm: { model: string } | null): void {
+    if (this.disposed) return;
+    if (this.worldOnWorker) this.respawn('NEW_WORLD');
+    this.worldOnWorker = true;
+    this.post({ kind: 'restore', save, llm });
+  }
+
+  cancelRestore(): void {
+    this.post({ kind: 'restore-cancel' });
+  }
+
+  /** A restore's progress (ticks done of ticks to do) and how it ended. */
+  onRestore(listener: Listener<RestoreEvent>): Unsubscribe {
+    this.restoreListeners.add(listener);
+    return () => this.restoreListeners.delete(listener);
   }
 
   /** One act for the person's body (MoveTo, Gather, Eat, Give, Speak, …). */
@@ -404,6 +432,12 @@ export class SimClient {
         }
         break;
       }
+      case 'restore-progress':
+        emit(this.restoreListeners, { progress: { done: message.done, total: message.total } });
+        break;
+      case 'restore-result':
+        emit(this.restoreListeners, { result: message.result });
+        break;
       case 'mind-answer':
         emit(this.mindListeners, { id: message.id, accepted: message.accepted, ...(message.reason !== undefined ? { reason: message.reason } : {}) });
         break;

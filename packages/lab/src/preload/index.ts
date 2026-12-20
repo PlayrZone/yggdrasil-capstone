@@ -47,6 +47,9 @@ export interface ModelCallStatus {
   refusal: string | null;
 }
 
+/** Mirrors the outcomes of main's `runFiles.ts` handlers; `reason` is 'CANCELLED' when the person closed the dialog. */
+export type RunFileOutcome<T> = ({ ok: true } & T) | { ok: false; reason: string };
+
 const api = {
   getVersion: (): Promise<string> => ipcRenderer.invoke('app:version'),
   checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke('updater:check'),
@@ -77,6 +80,12 @@ const api = {
   modelCalls: (): Promise<ModelCallStatus | null> => ipcRenderer.invoke('llm:calls'),
   setKey: (key: string, model?: string): Promise<LlmStatus & { error?: string }> => ipcRenderer.invoke('settings:setKey', key, model),
   getSettings: (): Promise<LlmStatus & { savedModel: string | null }> => ipcRenderer.invoke('settings:get'),
+
+  // Run saves and exports: main checks the text and asks where with a dialog; no path crosses.
+  saveRun: (content: string): Promise<RunFileOutcome<{ path: string }>> => ipcRenderer.invoke('run:save', content),
+  openRun: (): Promise<RunFileOutcome<{ path: string; save: unknown }>> => ipcRenderer.invoke('run:open'),
+  exportRun: (files: { name: string; content: string }[]): Promise<RunFileOutcome<{ folder: string; written: { name: string; bytes: number }[] }>> =>
+    ipcRenderer.invoke('run:export', files),
 
   // Shared activity feed.
   recentActivity: (limit?: number): Promise<ActivityLine[]> => ipcRenderer.invoke('activity:recent', limit),

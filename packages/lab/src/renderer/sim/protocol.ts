@@ -32,11 +32,12 @@ import type {
   DecisionGoal,
   DecisionRecord,
   MythReport,
+  SaveCheck,
   SocietyReport,
 } from '@yggdrasil/engine';
 import type { ActCount, Interaction } from './inspection.js';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /**
  * Whether the lab's runs walk by the ground (engine `groundMovement`: height and
@@ -522,7 +523,23 @@ export type QueryRequest =
   | { name: 'society' }
   | { name: 'culture' }
   /** The unknown-materials report; `reveal` asks for the hidden table too (researcher only). */
-  | { name: 'discovery'; reveal: boolean };
+  | { name: 'discovery'; reveal: boolean }
+  /** A save of the run as it stands (the world is paused first and model thinks in flight are let land); `host` names the lab version. */
+  | { name: 'save'; host: string }
+  /** The run's experimental data as plain files; the hidden table goes in its own file only when `reveal`. */
+  | { name: 'export'; reveal: boolean; host: string };
+
+/** One file of an export: its name in the chosen folder, and its text. */
+export interface ExportFile {
+  name: string;
+  content: string;
+}
+
+/** How a restore ended. */
+export type RestoreOutcome =
+  | { status: 'verified'; tick: number; modelDriven: number[]; liveModel: boolean }
+  | { status: 'refused'; expected: SaveCheck | null; got: SaveCheck | null; problems: string[] }
+  | { status: 'cancelled'; done: number; total: number };
 
 export interface QueryResults {
   detail: AgentDetail | null;
@@ -534,6 +551,8 @@ export interface QueryResults {
   culture: { culture: CultureReport; myth: MythReport };
   /** Null when the run has no unknown materials. */
   discovery: DiscoveryWire | null;
+  save: { ok: true; content: string; tick: number } | { ok: false; reason: string };
+  export: { files: ExportFile[] };
 }
 
 export type SimCommand =
@@ -571,6 +590,13 @@ export type SimCommand =
   /** Frame rendered — the buffers come home for reuse. */
   | { kind: 'ack'; arrays: FrameArrays }
   | { kind: 'llm-result'; reqId: number; text?: string; error?: string }
+  /**
+   * Restore a save (the parsed file, checked again here): a fresh run replayed to
+   * the save's tick and compared with its fingerprint. `llm` is where model thinks
+   * go after a verified restore (never during the replay).
+   */
+  | { kind: 'restore'; save: unknown; llm: { model: string } | null }
+  | { kind: 'restore-cancel' }
   | { kind: 'dispose' };
 
 // ── worker → UI ──────────────────────────────────────────────────────────────
@@ -702,4 +728,7 @@ export type SimMessage =
    * rebuild it to check without knowing which world it was.
    */
   | { kind: 'llm-request'; reqId: number; prompt: unknown; input: unknown; worldId: string; /** The run's seed, for main's call log. */ seed: string }
+  /** A restore's replay: ticks done of ticks to do. */
+  | { kind: 'restore-progress'; done: number; total: number }
+  | { kind: 'restore-result'; result: RestoreOutcome }
   | { kind: 'error'; message: string };

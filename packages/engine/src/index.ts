@@ -102,6 +102,19 @@ export type { ExperimentOptions, RecordingOptions, AgentInfo } from './runner/Ex
 export type { Hearer, PersonCommandResult, PersonIntent } from './runner/Interventions.js';
 export type { Decider, DecisionGoal, DecisionListener, DecisionRecord, DecisionUtterance, ModelDecision } from './runner/decisions.js';
 export type { PersonLedgerEntry } from './record/types.js';
+export { fingerprintOf } from './runner/fingerprint.js';
+export {
+  RUN_SAVE_FORMAT,
+  RUN_SAVE_VERSION,
+  SAVE_LIMITS,
+  JournaledBackend,
+  buildRunSave,
+  checkDifferences,
+  parseRunSave,
+  replayRun,
+  saveCheckOf,
+} from './runner/replay.js';
+export type { OutsideInput, RecordedCall, ReplayOptions, ReplayResult, RunSave, SaveCheck, SavedOptions } from './runner/replay.js';
 export { scenarioFor, ForagerScenario, CONTINENT_ACTIVITY_RADIUS } from './runner/Scenario.js';
 export type { Scenario, ScenarioWorld, ActivitySettings, Demography } from './runner/Scenario.js';
 export { ContinentScenario } from './worlds/forager/continentScenario.js';

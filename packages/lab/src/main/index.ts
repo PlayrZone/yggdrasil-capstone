@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import electronUpdaterPkg from 'electron-updater';
 import type { ThinkInput } from '@yggdrasil/engine';
@@ -7,6 +8,7 @@ import { TRAY_ICON_DATA_URL } from './trayIcon.js';
 import { guardedBackend, ModelCallGuard, seedForLog } from './callGuard.js';
 import { llmRateLimiter } from './ipcGuards.js';
 import { llmComplete, type CompletionBackend } from './llmBridge.js';
+import { runFileHandlers, TEST_DIALOG_ENV, TEST_SAVE_NAME, testDialogs, type RunFileDialogs } from './runFiles.js';
 import { effectiveKey, effectiveModel, keyAtRest, migrateKeyAtRest, saveKey, savedModel, SettingsError, setSecretStore, type KeyAtRest } from './settings.js';
 
 const { autoUpdater } = electronUpdaterPkg;
@@ -156,6 +158,29 @@ function setupAutoUpdate(): void {
   autoUpdater.checkForUpdates().catch(() => {});
 }
 
+/** The real save / open / folder dialogs, over the lab window. */
+function electronDialogs(): RunFileDialogs {
+  const owner = (): BrowserWindow | undefined => mainWindow ?? undefined;
+  const filters = [{ name: 'Yggdrasil run save', extensions: ['json'] }];
+  return {
+    saveFile: async () => {
+      const options = { title: 'Save the run', defaultPath: TEST_SAVE_NAME, filters };
+      const r = await (owner() ? dialog.showSaveDialog(owner()!, options) : dialog.showSaveDialog(options));
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    openFile: async () => {
+      const options = { title: 'Open a saved run', filters, properties: ['openFile' as const] };
+      const r = await (owner() ? dialog.showOpenDialog(owner()!, options) : dialog.showOpenDialog(options));
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    chooseFolder: async () => {
+      const options = { title: 'Export run data into this folder', properties: ['openDirectory' as const, 'createDirectory' as const] };
+      const r = await (owner() ? dialog.showOpenDialog(owner()!, options) : dialog.showOpenDialog(options));
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+  };
+}
+
 function llmStatus(): { hasKey: boolean; model: string; keyAtRest: KeyAtRest } {
   return { hasKey: !!effectiveKey(), model: effectiveModel(), keyAtRest: keyAtRest() };
 }
@@ -208,6 +233,26 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle('settings:get', () => ({ ...llmStatus(), savedModel: savedModel() }));
+
+  // Run saves and exports (`runFiles.ts`): the renderer hands over text, main
+  // checks it, asks where with a dialog, and writes or reads only that.
+  const envDir = process.env[TEST_DIALOG_ENV];
+  const testDialogDir = typeof envDir === 'string' && envDir.length > 0 && !app.isPackaged ? envDir : null;
+  if (testDialogDir) {
+    // eslint-disable-next-line no-console
+    console.warn(`[yggdrasil] ${TEST_DIALOG_ENV} is set: save, open and export dialogs are answered from ${testDialogDir}`);
+  }
+  const runFiles = runFileHandlers(testDialogDir ? testDialogs(testDialogDir) : electronDialogs(), {
+    writeFile: (file, text) => writeFile(file, text, 'utf8'),
+    readFile: (file) => readFile(file, 'utf8'),
+    fileSize: async (file) => (await stat(file)).size,
+    makeFolder: async (folder) => {
+      await mkdir(folder);
+    },
+  });
+  ipcMain.handle('run:save', (_e, content: unknown) => runFiles.save(content));
+  ipcMain.handle('run:open', () => runFiles.open());
+  ipcMain.handle('run:export', (_e, files: unknown) => runFiles.export(files));
 
   // Shared activity feed + reports. Slugs are validated inside @yggdrasil/home
   // (reportPath), which is the single gate between an untrusted name and disk.

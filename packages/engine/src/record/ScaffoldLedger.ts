@@ -65,6 +65,16 @@ export class ScaffoldLedger {
     return this.people.map((e) => JSON.parse(JSON.stringify(e)) as PersonLedgerEntry);
   }
 
+  /** How many person entries there are. */
+  get personCount(): number {
+    return this.people.length;
+  }
+
+  /** Copies of the person entries from index `from` on. */
+  personEntriesFrom(from: number): PersonLedgerEntry[] {
+    return this.people.slice(from).map((e) => JSON.parse(JSON.stringify(e)) as PersonLedgerEntry);
+  }
+
   provisionedNeeds(ids: Iterable<number>, tick: number): void {
     for (const id of ids) {
       this.note(id, 'needsProvisioned', tick);

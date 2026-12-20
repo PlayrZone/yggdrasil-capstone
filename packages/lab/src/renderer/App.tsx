@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { UNKNOWN_SEED_PATTERN } from '@yggdrasil/engine';
+import { TICKS_PER_DAY, UNKNOWN_SEED_PATTERN } from '@yggdrasil/engine';
 import { SimClient, type SimFault } from './sim/client.js';
 import { SPEED_PRESETS, type SpeedPreset } from './sim/presets.js';
 import type { AgentDetail, FeedItem, QueryRequest, QueryResults, StatsMessage, WorldMessage } from './sim/protocol.js';
@@ -188,6 +188,107 @@ const LiveStats = React.memo(function LiveStats({ client }: { client: SimClient 
 });
 
 /**
+ * Save the run, restore a save, export the run's data
+ * (docs/unified-lab/SAVE-EXPORT-2026-12-19.md). Main asks where with a dialog;
+ * a restore replays the run in the worker and is offered only when its
+ * fingerprint is the saved one.
+ */
+function RunFiles({ client, version, llm, reveal, onStop }: {
+  client: SimClient;
+  version: string;
+  llm: { hasKey: boolean; model: string };
+  reveal: boolean;
+  /** Pause the run and drop the selection (a save pauses; a restore replaces the world). */
+  onStop: () => void;
+}): React.ReactElement {
+  const [note, setNote] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const host = `yggdrasil-lab ${version || '?'}`;
+
+  useEffect(
+    () =>
+      client.onRestore((ev) => {
+        if ('progress' in ev) {
+          setProgress(ev.progress);
+          return;
+        }
+        setProgress(null);
+        const r = ev.result;
+        if (r.status === 'verified') {
+          const models = r.modelDriven.length === 0
+            ? ''
+            : r.liveModel
+              ? ` Beings ${r.modelDriven.map((id) => displayName(id, undefined).text).join(', ')} stay on the language model: no model was called during the replay (their recorded replies were used); their new thinks from here on go to the real model as usual.`
+              : ` Beings ${r.modelDriven.map((id) => displayName(id, undefined).text).join(', ')} stay on the language model, but no key is saved now: their new thinks will fail and the built-in policy will carry them.`;
+          setNote(`Restored and verified identical at tick ${r.tick} (day ${Math.floor(r.tick / TICKS_PER_DAY) + 1}). The run is paused.${models}`);
+        } else if (r.status === 'cancelled') {
+          setNote(`Restore cancelled at tick ${r.done} of ${r.total}; no world was restored.`);
+        } else {
+          const prints = r.expected && r.got ? ` Saved fingerprint ${r.expected.fingerprint}; replayed ${r.got.fingerprint}.` : '';
+          setNote(`Restore REFUSED: the replayed run is not the saved one, so it is not offered.${prints} ${r.problems.join(' · ')}`);
+        }
+      }),
+    [client],
+  );
+
+  const failed = (what: string, reason: string): void => setNote(reason === 'CANCELLED' ? `${what} cancelled.` : `${what} failed: ${reason}`);
+
+  const save = async (): Promise<void> => {
+    onStop();
+    setNote('Saving: the run is paused and any model think in flight is let land first…');
+    try {
+      const r = await client.query({ name: 'save', host });
+      if (!r.ok) return failed('Save', r.reason);
+      const w = await window.lab?.saveRun(r.content);
+      if (!w) return failed('Save', 'no bridge to the main process');
+      if (!w.ok) return failed('Save', w.reason);
+      setNote(`Saved at tick ${r.tick} (day ${Math.floor(r.tick / TICKS_PER_DAY) + 1}) to ${w.path}.`);
+    } catch (e) {
+      failed('Save', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const restore = async (): Promise<void> => {
+    onStop();
+    const r = await window.lab?.openRun();
+    if (!r) return failed('Restore', 'no bridge to the main process');
+    if (!r.ok) return failed('Restore', r.reason);
+    setNote(`Restoring ${r.path}: a fresh run is replayed from its start to the saved tick, then compared with the saved fingerprint.`);
+    setProgress({ done: 0, total: 0 });
+    client.restoreWorld(r.save, llm.hasKey ? { model: llm.model } : null);
+  };
+
+  const exportData = async (): Promise<void> => {
+    try {
+      const r = await client.query({ name: 'export', reveal, host });
+      const w = await window.lab?.exportRun(r.files);
+      if (!w) return failed('Export', 'no bridge to the main process');
+      if (!w.ok) return failed('Export', w.reason);
+      setNote(`Exported to ${w.folder}: ${w.written.map((f) => `${f.name} (${f.bytes} bytes)`).join(', ')}.${reveal ? ' The hidden table is in its own researcher-only file.' : ''}`);
+    } catch (e) {
+      failed('Export', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <section className="runfiles">
+      <div className="row">
+        <button disabled={progress !== null} onClick={() => void save()}>Save run…</button>
+        <button disabled={progress !== null} onClick={() => void restore()}>Restore a save…</button>
+        <button disabled={progress !== null} onClick={() => void exportData()}>Export run data…</button>
+      </div>
+      {progress && (
+        <p className="runprogress">
+          Replaying: tick {progress.done} of {progress.total || '…'}{' '}
+          <button onClick={() => client.cancelRestore()}>Cancel</button>
+        </p>
+      )}
+      {note && <p className="runnote">{note}</p>}
+    </section>
+  );
+}
+
+/**
  * What they're doing & saying — a bounded tail, newest first, appended from
  * each stats tick.
  *
@@ -359,6 +460,7 @@ export function App(): React.ReactElement {
   /** Unknown materials in the next world (off by default), and their own seed. */
   const [unknownOn, setUnknownOn] = useState(false);
   const [unknownSeed, setUnknownSeed] = useState('materials-01');
+  const [reveal, setReveal] = useState(false);
   const unknownSeedOk = UNKNOWN_SEED_PATTERN.test(unknownSeed);
   const [speedIdx, setSpeedIdx] = useState(3); // 30× (4 min/day) — motion is clearly visible; 1× stays for calm watching
   const [running, setRunning] = useState(false);
@@ -766,6 +868,16 @@ export function App(): React.ReactElement {
     client.createWorld(seed, agentCount, llm.hasKey ? { model: llm.model } : null, RUN_GROUND_BLOCK_M, unknownOn && unknownSeedOk ? unknownSeed : null);
   }, [client, seed, agentCount, llm, speedIdx, unknownOn, unknownSeed, unknownSeedOk]);
 
+  const stopForRunFiles = useCallback(() => {
+    setRunning(false);
+    setSelected(null);
+    setFollowing(false);
+    setTiesOn(false);
+  }, []);
+
+  // The researcher's reveal control is off in every new world (export reads it too).
+  useEffect(() => client.onWorld(() => setReveal(false)), [client]);
+
   const restart = useCallback(() => {
     client.restart();
     world3dRef.current?.resetWorld();
@@ -1007,7 +1119,7 @@ export function App(): React.ReactElement {
         />
         </div>
 
-        <VoxelWorldTab client={client} active={tab === 'voxel'} running={running} hasKey={llm.hasKey} />
+        <VoxelWorldTab client={client} active={tab === 'voxel'} running={running} hasKey={llm.hasKey} reveal={reveal} onReveal={setReveal} />
 
         <aside className="panel">
           <section className="controls">
@@ -1038,6 +1150,8 @@ export function App(): React.ReactElement {
           </section>
 
           <LiveStats client={client} />
+
+          <RunFiles client={client} version={version} llm={llm} reveal={reveal} onStop={stopForRunFiles} />
 
           <section className="idea">
             <label>Give a thought to {selectedName ? selectedName.text : 'one Gahallian'} (only you can)</label>

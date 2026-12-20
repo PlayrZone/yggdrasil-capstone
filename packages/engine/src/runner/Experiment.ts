@@ -20,6 +20,7 @@ import { SimRuntime } from './Runtime.js';
 import { Interventions, hearersOf, seenBy } from './Interventions.js';
 import type { Hearer, PersonCommandResult, PersonIntent } from './Interventions.js';
 import type { DecisionListener } from './decisions.js';
+import type { OutsideInput, SavedOptions } from './replay.js';
 import type { PersonLedgerEntry } from '../record/types.js';
 import { scenarioFor } from './Scenario.js';
 import type { BirthRecord, SettledView } from './RuntimeView.js';
@@ -68,8 +69,20 @@ export class Experiment {
   private readonly interventions: Interventions;
   /** Counts for the discovery report, from the run's events; only with unknown materials. */
   private readonly discovery: DiscoveryTally | null = null;
+  /** The options as created, less the backend, clock and recording (a JSON copy) — what a save holds (`runner/replay.ts`). */
+  private readonly createdWith: SavedOptions;
+  /** Every input from outside that changed the run, in order, with its tick (`runner/replay.ts`). */
+  private readonly inputs: OutsideInput[] = [];
+  private personEntriesSeen = 0;
+  /** The first intervention the input log does not keep, in words; such a run cannot be restored by replay. */
+  private unlogged: string | null = null;
 
   constructor(options: ExperimentOptions) {
+    const kept: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(options)) {
+      if (key !== 'mindBackend' && key !== 'now' && key !== 'recording' && value !== undefined) kept[key] = value;
+    }
+    this.createdWith = JSON.parse(JSON.stringify(kept)) as SavedOptions;
     const scenario = scenarioFor(options);
     this.rt = new SimRuntime(options, scenario);
     this.interventions = new Interventions(this.rt);
@@ -282,40 +295,55 @@ export class Experiment {
   // ─── Sanctioned interventions (recorded in the scaffold ledger) ────────────
 
   makeConscious(id: number): boolean {
-    return this.interventions.makeConscious(id);
+    const done = this.interventions.makeConscious(id);
+    if (done) this.inputs.push({ tick: this.tick, kind: 'model-mind', id });
+    return done;
   }
 
   provisionNeeds(ids: Iterable<number>, patch: Partial<Needs> & { health?: number; clearSickness?: boolean }): number {
+    this.unlog('provisionNeeds');
     return this.interventions.provisionNeeds(ids, patch);
   }
 
   grantItems(id: number, items: Partial<Record<ObjectKind, number>>, mode: 'floor' | 'add' = 'floor'): boolean {
+    this.unlog('grantItems');
     return this.interventions.grantItems(id, items, mode);
   }
 
   relocate(id: number, x: number, y: number): boolean {
+    this.unlog('relocate');
     return this.interventions.relocate(id, x, y);
   }
 
   authorEvent(event: SimEvent): number {
+    this.unlog('authorEvent');
     return this.interventions.authorEvent(event);
   }
 
   seedMyth(text: string, opts: { id?: string; x?: number; y?: number; timesHeard?: number; toAgentIds?: number[] } = {}): void {
+    this.unlog('seedMyth');
     this.interventions.seedMyth(text, opts);
   }
 
   seedRecipe(output: ObjectKind, toAgentIds: number[]): void {
+    this.unlog('seedRecipe');
     this.interventions.seedRecipe(output, toAgentIds);
   }
 
   giveIdea(text: string, target: number | 'all'): number {
-    return this.interventions.giveIdea(text, target);
+    const reached = this.interventions.giveIdea(text, target);
+    if (text.trim()) this.inputs.push({ tick: this.tick, kind: 'idea', text, target, reached });
+    return reached;
   }
 
   /** The person outside the run says `text` at (x, y); see `Interventions.sayAt`. */
   sayAt(text: string, x: number, y: number, targetId?: number): Hearer[] | null {
-    return this.interventions.sayAt(text, x, y, targetId);
+    const hearers = this.interventions.sayAt(text, x, y, targetId);
+    if (hearers) {
+      const target = typeof targetId === 'number' && Number.isFinite(targetId) ? { targetId } : {};
+      this.inputs.push({ tick: this.tick, kind: 'say', text, x, y, ...target });
+    }
+    return hearers;
   }
 
   /** Who is in earshot of an utterance event right now (read only); see `hearersOf`. */
@@ -325,16 +353,53 @@ export class Experiment {
 
   /** A person enters the run as a body (no mind, not on the roster); see `Interventions.embodyPerson`. */
   embodyPerson(at: { x: number; y: number; name?: string }): number | null {
-    return this.interventions.embodyPerson(at);
+    const id = this.interventions.embodyPerson(at);
+    this.logPersonEntries();
+    return id;
   }
 
   removePerson(id: number): boolean {
-    return this.interventions.removePerson(id);
+    const done = this.interventions.removePerson(id);
+    this.logPersonEntries();
+    return done;
   }
 
   /** One act for a person's body, through the same gate a mind's plan takes; see `Interventions.commandPerson`. */
   commandPerson(id: number, intent: PersonIntent): PersonCommandResult {
-    return this.interventions.commandPerson(id, intent);
+    const result = this.interventions.commandPerson(id, intent);
+    this.logPersonEntries();
+    return result;
+  }
+
+  // ─── Save and restore by replay (`runner/replay.ts`) ─────────────────────────
+
+  /** The options this run was created with, less the backend, clock and recording (a copy). */
+  createdOptions(): SavedOptions {
+    return JSON.parse(JSON.stringify(this.createdWith)) as SavedOptions;
+  }
+
+  /** Every input from outside that changed the run, in order, with its tick (a copy). */
+  inputLog(): OutsideInput[] {
+    return JSON.parse(JSON.stringify(this.inputs)) as OutsideInput[];
+  }
+
+  get inputCount(): number {
+    return this.inputs.length;
+  }
+
+  /** Why this run cannot be restored by replay (an intervention the input log does not keep), or null. */
+  get replayBlocker(): string | null {
+    return this.unlogged;
+  }
+
+  /** A person's acts go into the input log exactly as the person ledger wrote them (only those that changed the run are written there). */
+  private logPersonEntries(): void {
+    for (const entry of this.rt.scaffold.personEntriesFrom(this.personEntriesSeen)) this.inputs.push({ tick: entry.tick, kind: 'person', entry });
+    this.personEntriesSeen = this.rt.scaffold.personCount;
+  }
+
+  private unlog(what: string): void {
+    this.unlogged ??= `${what} was used at tick ${this.tick}, and the input log does not keep it`;
   }
 
   /** The bodies people drive in this run (entity ids). */
