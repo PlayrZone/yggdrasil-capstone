@@ -29,11 +29,14 @@ import type {
   BeliefAccuracy,
   BeliefCluster,
   CultureReport,
+  DecisionGoal,
+  DecisionRecord,
   MythReport,
   SocietyReport,
 } from '@yggdrasil/engine';
+import type { ActCount, Interaction } from './inspection.js';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /**
  * Whether the lab's runs walk by the ground (engine `groundMovement`: height and
@@ -113,6 +116,59 @@ type EngineAgentDetail = NonNullable<ReturnType<Experiment['agentDetail']>>;
 export type AgentDetail = Omit<EngineAgentDetail, 'told'> & {
   told: (EngineAgentDetail['told'][number] & { byYourBody?: true })[];
 };
+
+/** Memories one `inspect` answer carries, newest first, from the asked offset. */
+export const MEMORY_PAGE = 25;
+/** Recent interactions one `inspect` answer carries, newest first. */
+export const INTERACTIONS_SHOWN = 30;
+
+/** One memory as the being's own stream holds it (`MemoryRecord`), for the inspector. */
+export interface MemoryWire {
+  id: number;
+  tick: number;
+  type: string;
+  /** The engine's origin: 'experience' (its own), 'observation' (it saw it) or 'testimony'. */
+  origin: string;
+  /** Who said the words it heard, when it heard words; -1 is the person outside the run, 0 an idea given from outside. */
+  toldBy: number | null;
+  /** The speaker was the person's body in this run. */
+  byYourBody?: true;
+  objectKind: string | null;
+  /** The engine's importance (salience) for the memory. */
+  importance: number;
+  /** Words it heard, when there were any. */
+  words: string | null;
+}
+
+/**
+ * Everything the inspector shows beyond `AgentDetail`, for one body, read in
+ * the worker when asked. `goals` and `memories` are null for a body with no
+ * mind (the person's): it has none, which is not the same as an empty list.
+ */
+export interface InspectionWire {
+  id: number;
+  tick: number;
+  /** This is the person's body. */
+  person: boolean;
+  alive: boolean;
+  modelDriven: boolean;
+  goals: DecisionGoal[] | null;
+  /** The plan the body holds now and the step it is on (`planStep`). */
+  plan: { steps: Record<string, unknown>[]; step: number; done: boolean };
+  /** Its latest decision records (`Experiment.onDecision`), newest first, and how many it has had since the lab started listening. */
+  decisions: { total: number; recent: DecisionRecord[] };
+  interactions: {
+    /** Successes and failures by act over the whole run (never capped). */
+    counts: ActCount[];
+    /** Its newest held entries, newest first. */
+    recent: Interaction[];
+    /** The whole run's record: entries held, its cap, and entries dropped at the cap. */
+    recordSize: number;
+    recordCap: number;
+    recordDropped: number;
+  };
+  memories: { held: number; formed: number; capacity: number; offset: number; page: MemoryWire[] } | null;
+}
 
 export interface AnalysisSnapshot {
   diffusion: BeliefCluster[];
@@ -460,6 +516,8 @@ export class KindCodec {
 export type QueryRequest =
   | { name: 'detail'; id: number }
   | { name: 'ties'; id: number }
+  /** Goals, plan, decisions, interactions and a page of memories for one body; `memoryOffset` counts back from the newest. */
+  | { name: 'inspect'; id: number; memoryOffset: number }
   | { name: 'analysis' }
   | { name: 'society' }
   | { name: 'culture' }
@@ -469,6 +527,8 @@ export type QueryRequest =
 export interface QueryResults {
   detail: AgentDetail | null;
   ties: TiesReport;
+  /** Null when the id is no body in the run. */
+  inspect: InspectionWire | null;
   analysis: AnalysisSnapshot;
   society: SocietyReport;
   culture: { culture: CultureReport; myth: MythReport };

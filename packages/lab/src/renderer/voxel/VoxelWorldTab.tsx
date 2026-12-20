@@ -28,6 +28,7 @@ import {
   type WorldMessage,
 } from '../sim/protocol.js';
 import { BeliefLists, ModelCallsStatus, useModelCalls } from '../MindViews.js';
+import { InspectionPanel } from '../InspectionView.js';
 import { cadence, MIND_REFUSALS, modelControl, perMinuteText } from '../minds.js';
 import { mergeGround } from './groundCells.js';
 import { conditionWord, displayName, movingFor, nextFrameAt, readableActivity, targetFps } from '../beings.js';
@@ -811,6 +812,7 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
         {p && (
           <div className="vcarried">
             <b>You — a body in the run</b> (entity #{p.id}{p.alive ? '' : ', dead'}) at ({p.x.toFixed(1)}, {p.y.toFixed(1)})
+            {' '}<button onClick={() => setInspectId(p.id)}>Inspect your body</button>
             {' '}· {p.doing ? <>doing: <b>{p.doing}</b></> : 'doing nothing'}
             {' '}· needs, the run&apos;s own pressures (0 satisfied, 100 desperate): hunger <b>{p.hunger}</b>, rest {p.rest},
             safety {p.safety}, company {p.social} · health <b>{p.health}</b>{p.sick && <b> · sick</b>}
@@ -920,9 +922,17 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
         />
         {inspectId !== null && (
           <div className="vcarried">
-            <b>What {nameOf(inspectId)} holds</b> (read from the run every {BELIEFS_POLL_MS / 1000} s){' '}
+            <b>Inspecting {p && inspectId === p.id ? 'your body' : nameOf(inspectId)}</b>{' '}
             <button onClick={() => setInspectId(null)}>Close</button>
-            {inspected ? <BeliefLists detail={inspected} nameOf={nameOf} /> : <p className="vnote">not answered yet (or it is no longer in the run)</p>}
+            <InspectionPanel client={client} id={inspectId} nameOf={nameOf} />
+            {p && inspectId === p.id
+              ? null
+              : (
+                <>
+                  <b>What {nameOf(inspectId)} holds</b> (read from the run every {BELIEFS_POLL_MS / 1000} s)
+                  {inspected ? <BeliefLists detail={inspected} nameOf={nameOf} /> : <p className="vnote">not answered yet (or it is no longer in the run)</p>}
+                </>
+              )}
           </div>
         )}
         <div className="vtranscript">

@@ -19,6 +19,7 @@ import type { ExperimentOptions } from './options.js';
 import { SimRuntime } from './Runtime.js';
 import { Interventions, hearersOf, seenBy } from './Interventions.js';
 import type { Hearer, PersonCommandResult, PersonIntent } from './Interventions.js';
+import type { DecisionListener } from './decisions.js';
 import type { PersonLedgerEntry } from '../record/types.js';
 import { scenarioFor } from './Scenario.js';
 import type { BirthRecord, SettledView } from './RuntimeView.js';
@@ -362,6 +363,11 @@ export class Experiment {
   /** The cells changed after `cursor` (0 = since the start; cells back to natural included) and the cursor to pass next time. */
   groundChangesSince(cursor: number): { cursor: number; cells: GroundCell[] } {
     return this.rt.ground?.changedSince(cursor) ?? { cursor: 0, cells: [] };
+  }
+
+  /** Be told of every plan handed to a body from now on (observed only); returns the unsubscribe. See `runner/decisions.ts`. */
+  onDecision(listener: DecisionListener): () => void {
+    return this.rt.onDecision(listener);
   }
 
   /** Every enter, leave and command of a person, in order, with ticks. */

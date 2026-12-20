@@ -137,7 +137,7 @@ export class AgentMind {
   readonly gate = new WorldGate();
 
   private readonly world: WorldAdapter;
-  private readonly mind: IMind;
+  private readonly mind: IMind & { readonly lastBranch?: string | null };
   private readonly thinkInterval: number;
   private readonly consolidateInterval: number;
   private readonly mythBehavior: boolean;
@@ -462,6 +462,15 @@ export class AgentMind {
     const output = this.mind.think(this.buildThinkInput(snapshot, worldView, trigger));
     this.goals = output.goals;
     return { ...output, utterances: this.resolveSpeech(output.utterances) };
+  }
+
+  /**
+   * The label the built-in policy gave the branch that chose the plan of the
+   * last `think` (`ReflexPolicy.lastBranch`), or null when the policy reports
+   * none. Read by the runtime's decision record only; nothing in the run reads it.
+   */
+  get policyBranch(): string | null {
+    return this.mind.lastBranch ?? null;
   }
 
   /**

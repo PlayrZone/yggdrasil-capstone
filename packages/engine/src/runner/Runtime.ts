@@ -28,7 +28,8 @@ import { encodePlan, liftPlan } from '../contract/wire.js';
 import type { WireIntent } from '../contract/wire.js';
 import type { CognitionDefaults, WorldAdapter } from '../contract/adapter.js';
 import type { WorldEdges } from '../contract/edges.js';
-import type { MindOutput, SimEvent, Traits } from '../contract/types.js';
+import type { Goal, MindOutput, SimEvent, ThinkTrigger, Traits } from '../contract/types.js';
+import type { Decider, DecisionListener, DecisionRecord, ModelDecision } from './decisions.js';
 import { generationOf } from './kinship.js';
 import { runFlagsFrom } from './options.js';
 import type { ExperimentOptions, RunFlags } from './options.js';
@@ -152,6 +153,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
   private readonly speakAction: string | undefined;
   /** `ExperimentOptions.conversation`: model-driven beings reply to words they hear and remember their talk in prompts. */
   private readonly conversation: boolean;
+  /** Who is told of each plan handed to a body (`onDecision`). Empty: no decision record is built. */
+  private readonly decisionListeners = new Set<DecisionListener>();
 
   constructor(options: ExperimentOptions, scenario: Scenario) {
     const { seed, agentCount = 100, mindBackend } = options;
@@ -293,7 +296,11 @@ export class SimRuntime implements RuntimeView, SocietyHost {
         if (body.planDone) {
           const snapshot = this.perception.snapshotFor(this.world, entity, tick);
           const view = this.perception.worldViewFor(this.world, entity, tick);
-          this.applyPlan(agentId, mind.think(snapshot, view, 'planCompleted'));
+          const output = mind.think(snapshot, view, 'planCompleted');
+          const plan = this.applyPlan(agentId, output);
+          if (this.decisionListeners.size > 0 && plan) {
+            this.reportDecision(tick, agentId, 'policy', 'planCompleted', mind.policyBranch, mind.goals, plan, null);
+          }
         }
 
         // On the think cadence, consult consciousness asynchronously; when it
@@ -310,7 +317,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
         if (periodic || reply) {
           const snapshot = this.perception.snapshotFor(this.world, entity, tick);
           const view = this.perception.worldViewFor(this.world, entity, tick);
-          const built = enrichCulture(this, mind.buildThinkInput(snapshot, view, reply ? 'conversation' : 'periodic'), agentId, mind, this.flags.offerMaking);
+          const trigger: ThinkTrigger = reply ? 'conversation' : 'periodic';
+          const built = enrichCulture(this, mind.buildThinkInput(snapshot, view, trigger), agentId, mind, this.flags.offerMaking);
           const thinkInput = this.conversation ? { ...built, ...mind.talkContext(view) } : built;
           const submitted = this.scheduler.submit(
             agentId,
@@ -333,6 +341,9 @@ export class SimRuntime implements RuntimeView, SocietyHost {
                 // conscious being can teach and retell — but only what it holds.
                 resolved = mind.applyOutput(output);
                 applied = this.applyPlan(agentId, resolved);
+                if (this.decisionListeners.size > 0 && applied) {
+                  this.reportModelDecision(agentId, tick, trigger, output, resolved, applied);
+                }
               }
               // Recorded either way: a think that never reached the world is
               // still a think the model was paid for and can be scored on.
@@ -414,7 +425,73 @@ export class SimRuntime implements RuntimeView, SocietyHost {
   applyPersonPlan(id: number, plan: MindOutput['plan']): WireIntent[] | null {
     const body = this.agentBody(id);
     if (!this.people.has(id) || !body?.alive) return null;
-    return this.handToBody(body, liftPlan(this.edges.codec, plan), this.gate);
+    const handed = this.handToBody(body, liftPlan(this.edges.codec, plan), this.gate);
+    if (this.decisionListeners.size > 0 && handed.length > 0) this.reportDecision(this.tick, id, 'person', null, null, [], handed, null);
+    return handed;
+  }
+
+  // ─── Decisions (observed only) ────────────────────────────────────────────
+
+  /** Be told of every plan handed to a body from now on, until the returned function is called. See `decisions.ts`. */
+  onDecision(listener: DecisionListener): () => void {
+    this.decisionListeners.add(listener);
+    return () => {
+      this.decisionListeners.delete(listener);
+    };
+  }
+
+  /**
+   * A model's think landed and its plan was handed over. Whether the model's
+   * reply was used or the built-in policy stood in is read from this think's
+   * own cognition record (logged before the reply was returned; one think per
+   * being is in flight at a time, so it is the newest record for the being
+   * asked at `askedAtTick`).
+   */
+  private reportModelDecision(
+    agentId: number,
+    askedAtTick: number,
+    trigger: ThinkTrigger,
+    output: MindOutput,
+    resolved: MindOutput,
+    plan: readonly WireIntent[],
+  ): void {
+    const logged = this.cognitionLog?.latestFor(agentId);
+    const failed = logged !== undefined && logged.tick === askedAtTick && logged.fellBackToReflex;
+    const model: ModelDecision = failed
+      ? { askedAtTick, thought: null, utterances: [], failure: logged.error ?? 'the reply was not used (no error text recorded)' }
+      : {
+          askedAtTick,
+          thought: output.thought ?? null,
+          utterances: resolved.utterances.map((u) => ({ speechAct: u.speechAct, targetId: u.targetId ?? null, text: u.text ?? null })),
+          failure: null,
+        };
+    const goals = this.minds.get(agentId)?.goals ?? [];
+    this.reportDecision(this.tick, agentId, failed ? 'policy-after-model-failure' : 'model', trigger, null, goals, plan, model);
+  }
+
+  private reportDecision(
+    tick: number,
+    beingId: number,
+    decider: Decider,
+    trigger: ThinkTrigger | null,
+    policyBranch: string | null,
+    goals: readonly Goal[],
+    plan: readonly WireIntent[],
+    model: ModelDecision | null,
+  ): void {
+    const body = this.agentBody(beingId);
+    const record: DecisionRecord = {
+      tick,
+      beingId,
+      decider,
+      trigger,
+      policyBranch,
+      needs: body ? ({ ...body.needs } as Record<string, number>) : {},
+      goals: goals.map((g) => ({ id: g.id, description: g.description, need: g.need ?? null })),
+      plan: plan.map((step) => (step.utterance ? { ...step, utterance: { ...step.utterance } } : { ...step })),
+      model,
+    };
+    for (const listener of this.decisionListeners) listener(record);
   }
 
   // ─── Roster ───────────────────────────────────────────────────────────────

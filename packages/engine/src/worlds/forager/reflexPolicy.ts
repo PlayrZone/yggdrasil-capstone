@@ -43,6 +43,35 @@ const POISON_NODE_YIELD: Partial<Record<string, KindId>> = {
 };
 
 /**
+ * Every label `ReflexMind.lastBranch` can hold: one per branch of `think`
+ * that ends in a plan, in the order they appear there. Each is set at the
+ * branch it names and changes nothing else (the plan and every fingerprint
+ * are what they were without it).
+ */
+export const REFLEX_BRANCHES = [
+  'hunger: eat food it carries',
+  'hunger: go to food it sees and gather',
+  'hunger: go to a remembered place it gathered food',
+  'hunger: wander to look for food',
+  'rest: go to a shelter it sees and sleep',
+  'rest: sleep where it is (no shelter in sight)',
+  'safety: flee from a being it fears',
+  'safety: go to a shelter it sees and wait',
+  'safety: build a shelter (carries 3+ wood)',
+  'safety: go to a tree it sees and gather wood',
+  'safety: wander (no shelter, wood or tree in sight)',
+  'company: go to another being and pass on a belief',
+  'company: go to another being and greet it',
+  'company: wander (no one in sight)',
+  'nothing pressing: practise a craft it knows',
+  'nothing pressing: go to the place of a story it was told',
+  'nothing pressing: stay near a being it likes',
+  'nothing pressing: explore',
+] as const;
+
+export type ReflexBranch = (typeof REFLEX_BRANCHES)[number];
+
+/**
  * The deterministic mind: needs-greedy goal selection, trivial plans, no
  * LLM. The Y0–Y2 mind and the permanent fallback — if the model backend is
  * ever down, the world keeps running on this.
@@ -52,6 +81,9 @@ const POISON_NODE_YIELD: Partial<Record<string, KindId>> = {
  * Y2 "discovery without consciousness" demo in miniature.
  */
 export class ReflexMind implements ReflexPolicy {
+  /** Which branch chose the plan of the last `think` (see `REFLEX_BRANCHES`); null before the first. */
+  lastBranch: ReflexBranch | null = null;
+
   /**
    * The world is REQUIRED (W1-B1 verifier, backlog 2). It used to default to
    * the forager continent, so `new ReflexMind()` in `LlmMind` and
@@ -73,42 +105,51 @@ export class ReflexMind implements ReflexPolicy {
       goals.push(goal(input, 'find food and eat', 'hunger'));
       const safe = safeEdibleInInventory(snapshot.inventory, knowledge);
       if (safe) {
+        this.lastBranch = 'hunger: eat food it carries';
         plan.push({ kind: 'Eat', objectKind: safe });
       } else {
         const node = nearestFoodNode(input, knowledge);
         if (node) {
+          this.lastBranch = 'hunger: go to food it sees and gather';
           plan.push({ kind: 'MoveTo', targetId: node.id, place: node.place });
           plan.push({ kind: 'Gather', targetId: node.id });
         } else {
           // No food in sight — head back to where food was last found
           // (foraging memory, an instinct), else roam to discover some.
           const remembered = rememberedFoodSpot(input);
+          this.lastBranch = remembered ? 'hunger: go to a remembered place it gathered food' : 'hunger: wander to look for food';
           plan.push(remembered ? { kind: 'MoveTo', place: remembered } : wander(input));
         }
       }
     } else if (need === 'rest') {
       goals.push(goal(input, 'sleep', 'rest'));
       const shelter = nearestStructure(input, 'shelter');
+      this.lastBranch = shelter ? 'rest: go to a shelter it sees and sleep' : 'rest: sleep where it is (no shelter in sight)';
       if (shelter) plan.push({ kind: 'MoveTo', targetId: shelter.id, place: shelter.place });
       plan.push({ kind: 'Sleep', durationTicks: 200 });
     } else if (need === 'safety') {
       goals.push(goal(input, 'get to safety', 'safety'));
       const threat = nearestFearedAgent(input);
       if (threat) {
+        this.lastBranch = 'safety: flee from a being it fears';
         plan.push({ kind: 'Flee', place: threat.place });
       } else {
         const shelter = nearestStructure(input, 'shelter');
         if (shelter) {
+          this.lastBranch = 'safety: go to a shelter it sees and wait';
           plan.push({ kind: 'MoveTo', targetId: shelter.id, place: shelter.place });
           plan.push({ kind: 'Idle', durationTicks: 100 });
         } else if ((snapshot.inventory.wood ?? 0) >= 3) {
+          this.lastBranch = 'safety: build a shelter (carries 3+ wood)';
           plan.push({ kind: 'Build', buildKind: 'shelter', place: snapshot.place });
         } else {
           const tree = nearestNode(input, 'tree');
           if (tree) {
+            this.lastBranch = 'safety: go to a tree it sees and gather wood';
             plan.push({ kind: 'MoveTo', targetId: tree.id, place: tree.place });
             plan.push({ kind: 'Gather', targetId: tree.id });
           } else {
+            this.lastBranch = 'safety: wander (no shelter, wood or tree in sight)';
             plan.push(wander(input));
           }
         }
@@ -124,6 +165,7 @@ export class ReflexMind implements ReflexPolicy {
         // testimony channel exists from the first reflex generation.
         const best = knowledge[0];
         if (best && snapshot.traits.compassion >= 50) {
+          this.lastBranch = 'company: go to another being and pass on a belief';
           utterances.push({
             targetId: other.id,
             speechAct: 'share-knowledge',
@@ -132,10 +174,12 @@ export class ReflexMind implements ReflexPolicy {
             text: phraseKnowledge(best.statement, best.confidence),
           });
         } else {
+          this.lastBranch = 'company: go to another being and greet it';
           utterances.push({ targetId: other.id, speechAct: 'inform', text: greeting(input) });
         }
         plan.push({ kind: 'Idle', durationTicks: 40 });
       } else {
+        this.lastBranch = 'company: wander (no one in sight)';
         plan.push(wander(input));
       }
     } else if (craftSteps) {
@@ -146,6 +190,7 @@ export class ReflexMind implements ReflexPolicy {
       // a being that holds a craft-recipe — seeded in the first maker, learned
       // by observation thereafter; everyone else falls through to the usual
       // idle behaviour below.)
+      this.lastBranch = 'nothing pressing: practise a craft it knows';
       goals.push(goal(input, 'work the materials into a tool', undefined));
       for (const step of craftSteps) plan.push(step);
       plan.push({ kind: 'Idle', durationTicks: 30 });
@@ -164,10 +209,12 @@ export class ReflexMind implements ReflexPolicy {
         this.world.space.distance(snapshot.place, sacred) > 6;
       const friend = preferredAgent(input);
       if (onPilgrimage) {
+        this.lastBranch = 'nothing pressing: go to the place of a story it was told';
         goals.push(goal(input, 'return to the place of the story', undefined));
         plan.push({ kind: 'MoveTo', place: sacred! });
         plan.push({ kind: 'Idle', durationTicks: 40 });
       } else if (friend && snapshot.traits.loyalty >= 35) {
+        this.lastBranch = 'nothing pressing: stay near a being it likes';
         goals.push(goal(input, 'stay near kin & friends', undefined));
         plan.push({ kind: 'MoveTo', place: friend.place });
         // DIRECTED TEACHING: pass knowledge to your bonded individual. Social
@@ -188,6 +235,7 @@ export class ReflexMind implements ReflexPolicy {
         plan.push({ kind: 'Idle', durationTicks: 50 });
       } else {
         // Curiosity-scaled wandering keeps experience (and learning) flowing.
+        this.lastBranch = 'nothing pressing: explore';
         goals.push(goal(input, 'explore', undefined));
         plan.push(wander(input));
         plan.push({ kind: 'Idle', durationTicks: 60 });

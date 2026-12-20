@@ -31,9 +31,11 @@ import {
   frameBuffers,
   GOAL_NONE,
   goalWord,
+  INTERACTIONS_SHOWN,
   isDetached,
   KindCodec,
   LAB_GROUND_MOVEMENT,
+  MEMORY_PAGE,
   resourceBuffers,
   SPEECH_HEARERS_CAP,
   STAGE_ADULT,
@@ -46,6 +48,7 @@ import {
   type FeedItem,
   type FrameArrays,
   type GroundCellWire,
+  type InspectionWire,
   type InventoryUpdate,
   type MindRow,
   type NameUpdate,
@@ -59,6 +62,7 @@ import {
   type StructureUpdate,
   type TiesReport,
 } from './protocol.js';
+import { DecisionBook, InteractionRecord } from './inspection.js';
 
 /**
  * Wall-clock time model (unchanged from the in-thread clock it replaces): at 1×
@@ -433,6 +437,9 @@ export class SimHost {
   /** Where the ground's change list was last read up to, and whether the next frame carries every edited cell. */
   private groundCursor = 0;
   private groundResend = true;
+  /** Every physical act and refusal of this run, and each body's latest decisions — for the `inspect` query (see `inspection.ts`). */
+  private interactions = new InteractionRecord();
+  private decisions = new DecisionBook();
   private lastEventCount = 0;
   private feedSeq = 0;
   private readonly pool: FrameArrays[] = [];
@@ -658,7 +665,9 @@ export class SimHost {
       }
       const pid = this.personId;
       if (pid !== null && (e.actorId === pid || e.targetIds.includes(pid))) this.queuePersonEvent(exp, e, pid);
+      this.interactions.observe(e);
     });
+    exp.onDecision((record) => this.decisions.observe(record));
     this.animalKinds = new KindCodec(); // a new world names its own wildlife
     this.accumulator = 0;
     this.lastPump = 0;
@@ -712,6 +721,8 @@ export class SimHost {
     this.personBodies.clear();
     this.personId = null;
     this.personEventQueue = [];
+    this.interactions = new InteractionRecord();
+    this.decisions = new DecisionBook();
     this.sentStock.clear();
     this.nodeStockQueue = [];
     this.groundCursor = 0;
@@ -1286,6 +1297,66 @@ export class SimHost {
     return { id, kin, bonded };
   }
 
+  /**
+   * One body for the inspector, as the run holds it now: its mind's goals, the
+   * plan its body holds and the step it is on, its latest decision records, its
+   * interactions, and one page of its own memory stream (newest first, from
+   * `memoryOffset`). Read here, in the worker, from the run's own objects.
+   */
+  private inspect(exp: Experiment, id: number, memoryOffset: number): InspectionWire | null {
+    const body = exp.agentBody(id);
+    if (!body) return null;
+    const mind = exp.minds.get(id);
+    let memories: InspectionWire['memories'] = null;
+    if (mind) {
+      const offset = Number.isInteger(memoryOffset) && memoryOffset > 0 ? memoryOffset : 0;
+      const newestFirst = mind.memory.all().reverse(); // `all` is a fresh array in id (formation) order
+      const page = newestFirst.slice(offset, offset + MEMORY_PAGE);
+      memories = {
+        held: newestFirst.length,
+        formed: mind.memory.totalCount,
+        capacity: mind.memory.capacity,
+        offset,
+        page: page.map((m) => ({
+          id: m.id,
+          tick: m.tick,
+          type: m.type,
+          origin: m.origin,
+          toldBy: m.toldBy ?? null,
+          ...(m.toldBy !== undefined && this.personBodies.has(m.toldBy) ? { byYourBody: true as const } : {}),
+          objectKind: m.objectKind ?? null,
+          importance: m.importance,
+          words: typeof m.utterance?.text === 'string' ? m.utterance.text : null,
+        })),
+      };
+    }
+    return {
+      id,
+      tick: exp.tick,
+      person: exp.people.has(id),
+      alive: body.alive,
+      modelDriven: exp.conscious.has(id),
+      goals: mind ? mind.goals.map((g) => ({ id: g.id, description: g.description, need: g.need ?? null })) : null,
+      plan: {
+        steps: body.plan.map((step) => {
+          const { utterance, ...args } = step;
+          return utterance ? { ...args, utterance: { speechAct: utterance.speechAct, targetId: utterance.targetId ?? null, text: utterance.text ?? null } } : { ...args };
+        }),
+        step: body.planStep,
+        done: body.planDone,
+      },
+      decisions: this.decisions.forBody(id),
+      interactions: {
+        counts: this.interactions.countsFor(id),
+        recent: this.interactions.recentFor(id, INTERACTIONS_SHOWN),
+        recordSize: this.interactions.size,
+        recordCap: this.interactions.cap,
+        recordDropped: this.interactions.dropped,
+      },
+      memories,
+    };
+  }
+
   private answer(reqId: number, request: QueryRequest): void {
     const exp = this.exp;
     if (!exp) {
@@ -1298,6 +1369,9 @@ export class SimHost {
         break;
       case 'ties':
         this.port.post({ kind: 'query-result', reqId, name: 'ties', result: this.ties(exp, request.id) });
+        break;
+      case 'inspect':
+        this.port.post({ kind: 'query-result', reqId, name: 'inspect', result: this.inspect(exp, request.id, request.memoryOffset) });
         break;
       case 'analysis':
         this.port.post({ kind: 'query-result', reqId, name: 'analysis', result: exp.analysis() });

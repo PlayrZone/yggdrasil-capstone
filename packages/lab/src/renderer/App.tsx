@@ -26,6 +26,7 @@ import { cycleCandidate, type PickCandidate } from './crowd.js';
 import { isSpecimenId } from './legibility.js';
 import { RUN_GROUND_BLOCK_M, VoxelWorldTab } from './voxel/VoxelWorldTab.js';
 import { BeliefLists, ModelCallsStatus, useModelCalls } from './MindViews.js';
+import { InspectionPanel } from './InspectionView.js';
 
 type Tab = 'world' | 'voxel' | 'activity' | 'analysis' | 'society' | 'culture' | 'reports';
 
@@ -335,6 +336,7 @@ const Inspector = React.memo(function Inspector(
         ))}
       </div>
       <div className="iknow">
+        <InspectionPanel client={client} id={detail.id} nameOf={(id) => displayName(id, undefined).text} />
         <BeliefLists detail={detail} nameOf={(id) => displayName(id, undefined).text} />
       </div>
     </div>

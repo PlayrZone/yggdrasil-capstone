@@ -100,6 +100,7 @@ export type { ScaleReport, ScaleRow, ScenarioId } from './worlds/forager/scale.j
 export { Experiment, FORAGER_CONTINENT, TRUE_SCALE_CONTINENT } from './runner/Experiment.js';
 export type { ExperimentOptions, RecordingOptions, AgentInfo } from './runner/Experiment.js';
 export type { Hearer, PersonCommandResult, PersonIntent } from './runner/Interventions.js';
+export type { Decider, DecisionGoal, DecisionListener, DecisionRecord, DecisionUtterance, ModelDecision } from './runner/decisions.js';
 export type { PersonLedgerEntry } from './record/types.js';
 export { scenarioFor, ForagerScenario, CONTINENT_ACTIVITY_RADIUS } from './runner/Scenario.js';
 export type { Scenario, ScenarioWorld, ActivitySettings, Demography } from './runner/Scenario.js';
@@ -316,7 +317,8 @@ export { RelationshipStore } from './relationships/RelationshipStore.js';
 export type { IMind } from './consciousness/IMind.js';
 export type { IMindBackend } from './consciousness/IMindBackend.js';
 export { WaitingMind, policyFor } from './consciousness/policy.js';
-export { ReflexMind, foragerReflexPolicy } from './worlds/forager/reflexPolicy.js';
+export { ReflexMind, foragerReflexPolicy, REFLEX_BRANCHES } from './worlds/forager/reflexPolicy.js';
+export type { ReflexBranch } from './worlds/forager/reflexPolicy.js';
 export { LlmMind } from './consciousness/LlmMind.js';
 export type { CognitionRecord, CognitionAttempt, LlmMindOptions } from './consciousness/LlmMind.js';
 export { FireworksMindBackend } from './consciousness/FireworksMindBackend.js';

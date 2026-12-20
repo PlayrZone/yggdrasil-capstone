@@ -69,6 +69,12 @@ export interface DriveSchema {
  */
 export interface ReflexPolicy {
   think(input: ThinkInput): MindOutput;
+  /**
+   * The policy's own short label for the branch that chose the plan of its
+   * last `think`, when it keeps one. Instrumentation only: the decision record
+   * reads it, nothing in the run does. Absent is legal.
+   */
+  readonly lastBranch?: string | null;
 }
 
 export type ReflexPolicyFactory = (world: WorldAdapter) => ReflexPolicy;
