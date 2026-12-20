@@ -6,6 +6,7 @@ import {
   COND_HURT,
   COND_SICK,
   COND_STARVING,
+  LAB_GROUND_MOVEMENT,
   STAGE_ADULT,
   STAGE_ELDER,
   type FrameMessage,
@@ -13,6 +14,9 @@ import {
   type StatsMessage,
   type WorldMessage,
 } from '../src/renderer/sim/protocol.js';
+
+/** The ground options the lab's worker creates its runs with. */
+const LAB_RUN = { sharedGround: true, ...(LAB_GROUND_MOVEMENT ? { groundMovement: true } : {}) } as const;
 
 /** Collects what the host would post; transfer lists are inert in-process. */
 class Recorder implements HostPort {
@@ -100,7 +104,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
       host.pump();
     }
     const hosted = host.experiment!;
-    const direct = new Experiment({ seed: 'genesis-01', agentCount: 60, sharedGround: true }); // the lab's runs share one ground
+    const direct = new Experiment({ seed: 'genesis-01', agentCount: 60, ...LAB_RUN }); // the lab's runs share one ground
     direct.advance(hosted.tick);
     expect(hosted.tick).toBeGreaterThanOrEqual(600);
     expect(fingerprint(hosted)).toBe(fingerprint(direct));
@@ -126,7 +130,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
     expect(hosted.tick).toBeGreaterThan(0);
     expect(hosted.tick).toBeLessThan(30 * 80); // it really did fall behind
 
-    const direct = new Experiment({ seed: 'slowmachine', agentCount: 40, sharedGround: true });
+    const direct = new Experiment({ seed: 'slowmachine', agentCount: 40, ...LAB_RUN });
     direct.advance(hosted.tick);
     expect(fingerprint(hosted)).toBe(fingerprint(direct));
   });
@@ -139,7 +143,7 @@ describe('SimHost — equivalence with an in-thread run', () => {
       clock.advance(8);
       host.pump();
     }
-    const direct = new Experiment({ seed: 'drip', agentCount: 30, sharedGround: true });
+    const direct = new Experiment({ seed: 'drip', agentCount: 30, ...LAB_RUN });
     direct.advance(host.experiment!.tick);
     expect(host.experiment!.tick).toBeGreaterThan(0);
     expect(fingerprint(host.experiment!)).toBe(fingerprint(direct));

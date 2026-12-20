@@ -1,8 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createLabVoxelView, labGroundBlockM } from '@gahalla/lab-voxel-view';
-import { CLASSIC_SCALE, GROUND_MAX_DEPTH, GROUND_MAX_HEIGHT, TICKS_PER_DAY, UTTERANCE_TEXT_MAX, WORLD, isNight } from '@yggdrasil/engine';
+import {
+  BLOCKED_TICKS_LIMIT,
+  BODY_SPACING,
+  CLASSIC_SCALE,
+  CLIMB_LIMIT_BLOCKS,
+  DROP_LIMIT_BLOCKS,
+  GROUND_MAX_DEPTH,
+  GROUND_MAX_HEIGHT,
+  TICKS_PER_DAY,
+  UTTERANCE_TEXT_MAX,
+  WORLD,
+  isNight,
+} from '@yggdrasil/engine';
 import type { SimClient } from '../sim/client.js';
-import { GOAL_NONE, KIND_UNKNOWN, goalWord, type AgentDetail, type MindRow, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
+import { GOAL_NONE, KIND_UNKNOWN, LAB_GROUND_MOVEMENT, goalWord, type AgentDetail, type MindRow, type PersonFrame, type SpeechEvent, type SpeechHearer } from '../sim/protocol.js';
 import { BeliefLists, ModelCallsStatus, useModelCalls } from '../MindViews.js';
 import { cadence, MIND_REFUSALS, modelControl, perMinuteText } from '../minds.js';
 import { mergeGround } from './groundCells.js';
@@ -833,11 +845,29 @@ export function VoxelWorldTab({ client, active, running, hasKey }: { client: Sim
           memory path as everything else, and a being&apos;s view and a model mind&apos;s prompt carry one line counting the changed ground
           within its sight.
         </p>
+        {LAB_GROUND_MOVEMENT ? (
+          <p className="vnote">
+            <b>How bodies move.</b> Your body and every being&apos;s walk by one rule in the run, for going somewhere, following and
+            fleeing alike. A step is refused past the world&apos;s wall, onto ground more than {CLIMB_LIMIT_BLOCKS} blocks higher or
+            more than {DROP_LIMIT_BLOCKS} blocks lower than the cell the body stands in (so a pit or a wall must be{' '}
+            {CLIMB_LIMIT_BLOCKS + 1} blocks to hold a body), or to within {BODY_SPACING} m of another living body (two bodies that
+            already overlap may step apart). Heights are compared in whole blocks: the natural height at a cell&apos;s middle rounded
+            down to blocks, plus the blocks dug out of and placed on that cell. Deep water stops a walk at the shore, as it always did.
+            When a step is refused for height or a body, the body tries, in a fixed order, 45° left, 45° right, 90° left and 90° right
+            of its way and takes the first that is allowed; when its straight way has been refused {BLOCKED_TICKS_LIMIT} ticks in a
+            row the run refuses the act (&ldquo;blocked&rdquo;) and the body, or its mind, chooses again. There is no pathfinding: a
+            body gets round only short obstacles (about three blocks wide when it meets them head-on) and gives up at longer ones.
+          </p>
+        ) : (
+          <p className="vnote">
+            <b>How bodies move.</b> In this build the run&apos;s walking ignores the ground&apos;s shape and other bodies: a body walks
+            straight at its target, stopping only at deep water and the world&apos;s wall.
+          </p>
+        )}
         <p className="vnote">
-          <b>What is not yet:</b> movement in the run ignores the ground&apos;s shape for everyone, beings included: a body walks straight
-          at its target across slopes, across holes dug in the ground and over placed blocks, through structures and through other
-          bodies, stopping only at deep water and the world&apos;s wall (so a body can be drawn walking across a hole, up a cliff or
-          standing in a wall). The built-in policy digs only in the one case it already had (practising a craft it knows, when a material
+          <b>What is not yet:</b> structures (huts, caches), trees and other resource nodes, and animals do not stop a body, so a body
+          can be drawn walking through a hut or a tree; a step on the diagonal can pass between two blocked cells that touch only at a
+          corner; the animals move by their own rule, which ignores the ground&apos;s shape and the bodies. The built-in policy digs only in the one case it already had (practising a craft it knows, when a material
           it lacks has no node in sight; it digs where it stands) and never places a block; whether any being dug in this run is the run&apos;s to show, not this caption&apos;s. The
           whole-world overview shows the natural ground, not the edits. The built-in policy does not react to you in words: built-in
           beings ignore what they hear and say only canned lines (an <i>inform</i> greeting from five fixed phrases, and

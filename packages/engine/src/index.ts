@@ -39,7 +39,13 @@ export {
 } from './body/WorldRegularities.js';
 export type { Structure, TerrainField } from './body/PerceptionSystem.js';
 export { PerceptionSystem } from './body/PerceptionSystem.js';
-export { YggdrasilSystem } from './body/YggdrasilSystem.js';
+export {
+  YggdrasilSystem,
+  BLOCKED_TICKS_LIMIT,
+  BODY_SPACING,
+  CLIMB_LIMIT_BLOCKS,
+  DROP_LIMIT_BLOCKS,
+} from './body/YggdrasilSystem.js';
 export { WildlifeSystem } from './body/WildlifeSystem.js';
 export type { Animal, AnimalKind, HomeRange, WildlifeRules } from './body/WildlifeSystem.js';
 export { ContinentWildlife, WILDLIFE_PER_KM2 } from './body/ContinentWildlife.js';

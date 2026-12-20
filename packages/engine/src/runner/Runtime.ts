@@ -178,7 +178,8 @@ export class SimRuntime implements RuntimeView, SocietyHost {
       ? new GroundLayer(options.groundCellSize ?? 1, options.groundBlockHeight ?? 1, (x, y) => geography.heightAt(x, y))
       : null;
     this.perception = new PerceptionSystem(scenario.terrain, this.scale, this.ground);
-    this.body = new YggdrasilSystem(this.perception, this.geography, this.scale, this.ground);
+    if (options.groundMovement && !this.ground) throw new Error('groundMovement requires sharedGround');
+    this.body = new YggdrasilSystem(this.perception, this.geography, this.scale, this.ground, options.groundMovement === true);
     this.narrator = scenario.narrator(this);
     if (mindBackend) {
       this.cognitionLog = new CognitionLog();

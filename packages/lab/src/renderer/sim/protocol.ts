@@ -36,6 +36,13 @@ import type {
 export const PROTOCOL_VERSION = 6;
 
 /**
+ * Whether the lab's runs walk by the ground (engine `groundMovement`: height and
+ * body limits, docs/unified-lab/MOVEMENT-2026-12-19.md). The one switch: the
+ * worker creates its runs with it, and the Voxel World caption says which rule holds.
+ */
+export const LAB_GROUND_MOVEMENT = true;
+
+/**
  * What a being is DOING — the activity axis. Drawn as a shape (a glyph over the
  * head plus how the body moves), never as a hue, so it survives colour-blind
  * viewing and a greyscale print.

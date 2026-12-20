@@ -38,6 +38,29 @@ const PLACEABLE = new Set<ObjectKind>(['stone', 'clay', 'wood']);
 /** Where an unaimed Dig looks, one cell from the body's own (north is −y): E, N, W, S, NE, NW, SW, SE. */
 const UNAIMED_DIG_ORDER: readonly (readonly [number, number])[] = [[1, 0], [0, -1], [-1, 0], [0, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]];
 
+/**
+ * Ground movement (`groundMovement`): the most whole blocks one step may climb,
+ * and the most it may go down. Equal on purpose: with 1 up and 2 down a body
+ * walked down the world's natural river and lake banks and could not climb back
+ * (docs/unified-lab/MOVEMENT-2026-12-19.md).
+ */
+export const CLIMB_LIMIT_BLOCKS = 2;
+export const DROP_LIMIT_BLOCKS = 2;
+/** The closest, in metres, a step may bring two living bodies' centres. */
+export const BODY_SPACING = 0.5;
+/**
+ * Consecutive ticks a walker's straight step may be refused (it turned aside or
+ * stood still) before its act is refused 'blocked': its budget for getting round
+ * something, about 20 s and at most 10 m of turned steps in the classic world.
+ */
+export const BLOCKED_TICKS_LIMIT = 20;
+/**
+ * Turns tried, in this order, when the straight step is refused: 45° left, 45°
+ * right, 90° left, 90° right. Radians as applied to (x, y) with north −y, so a
+ * negative angle turns left (east → north).
+ */
+const SIDESTEP_TURNS: readonly number[] = [-Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2];
+
 /** Hoisted so the per-agent, per-tick company query allocates nothing. */
 const IS_ALIVE = (entity: Entity): boolean =>
   (entity.components['GahallianBody'] as GahallianBody).alive;
@@ -86,7 +109,14 @@ export class YggdrasilSystem {
     private readonly scale: BodyScale = CLASSIC_SCALE,
     /** The run's ground edits (`sharedGround`), or null: then Dig takes from nowhere and Place is refused. */
     private readonly ground: GroundLayer | null = null,
+    /** `groundMovement`: walking obeys the ground and other bodies (needs `ground`). Off: the old straight step. */
+    private readonly groundMovement = false,
   ) {}
+
+  /** Ground movement only. The tick a body last failed to walk and how many ticks in a row it has. */
+  private readonly blocked = new WeakMap<GahallianBody, { tick: number; count: number }>();
+  /** Ground movement only, an instrument (nothing in the run reads it): ticks a walker took a turned step, and ticks it did not move at all. */
+  readonly movementCounts = { sidesteps: 0, blockedSteps: 0 };
 
   step(world: World, tick: number, bus: SimEventBus): void {
     const agents: Entity[] = [];
@@ -339,6 +369,10 @@ export class YggdrasilSystem {
       case 'MoveTo': {
         const target = this.resolvePoint(world, intent);
         if (!target) return reject('no-target');
+        if (this.groundMovement) {
+          if (this.walkToward(world, entity.id, body, t, target.x, target.y, this.scale.moveSpeed, tick, reject)) this.advance(body);
+          return;
+        }
         if (this.moveToward(world, entity.id, t, target.x, target.y)) this.advance(body);
         return;
       }
@@ -676,6 +710,10 @@ export class YggdrasilSystem {
         const dy = tt.y - t.y;
         const reach = this.scale.giveRange;
         if (dx * dx + dy * dy <= reach * reach) return this.advance(body);
+        if (this.groundMovement) {
+          this.walkToward(world, entity.id, body, t, tt.x, tt.y, this.scale.moveSpeed, tick, reject);
+          return;
+        }
         this.moveToward(world, entity.id, t, tt.x, tt.y);
         return;
       }
@@ -685,6 +723,12 @@ export class YggdrasilSystem {
         const dx = t.x - intent.x;
         const dy = t.y - intent.y;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (this.groundMovement) {
+          // Directly away from the threat, at flight pace, by the same rule as any walk.
+          const flee = this.scale.moveSpeed * this.scale.fleeSpeed;
+          this.walk(world, entity.id, body, t, dx / d, dy / d, flee, tick, reject);
+          return;
+        }
         {
           const flee = this.scale.moveSpeed * this.scale.fleeSpeed; // Fear is fast.
           const fx = t.x + (dx / d) * flee;
@@ -832,6 +876,124 @@ export class YggdrasilSystem {
     this.geography.clamp(t);
     world.spatial.markMoved(id);
     return false;
+  }
+
+  /** Ground movement: one step of at most `speed` toward (x, y) by `walk`; true when arrived, or stopped at deep water. */
+  private walkToward(
+    world: World,
+    id: number,
+    body: GahallianBody,
+    t: Transform2D,
+    x: number,
+    y: number,
+    speed: number,
+    tick: number,
+    reject: (reason: string) => void,
+  ): boolean {
+    const dx = x - t.x;
+    const dy = y - t.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d <= this.scale.arriveDistance) return true;
+    return this.walk(world, id, body, t, dx / d, dy / d, Math.min(speed, d), tick, reject);
+  }
+
+  /**
+   * Ground movement: a step of `step` metres along the unit direction (ux, uy),
+   * or if `stepAllowed` refuses it, the first allowed of `SIDESTEP_TURNS`, or
+   * none (the body stays). A tick whose straight step was refused is a blocked
+   * tick, turned or not: on the `BLOCKED_TICKS_LIMIT`-th in a row the body does
+   * not move and its act is refused 'blocked' (which ends the act). Counting
+   * only ticks with no step at all would never end: a body in a pit or a ring of
+   * blocks can always shuffle inside its own cell.
+   *
+   * Deep water keeps its old meaning: a straight step into it moves nothing,
+   * tries no turn, counts no blocked tick, and returns true ("at the shoreline").
+   * A turned step may not enter deep water either.
+   */
+  private walk(
+    world: World,
+    id: number,
+    body: GahallianBody,
+    t: Transform2D,
+    ux: number,
+    uy: number,
+    step: number,
+    tick: number,
+    reject: (reason: string) => void,
+  ): boolean {
+    let to: { x: number; y: number } | null = null;
+    for (let i = 0; i <= SIDESTEP_TURNS.length && !to; i++) {
+      const turn = i === 0 ? 0 : SIDESTEP_TURNS[i - 1]!;
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const nx = t.x + (ux * c - uy * s) * step;
+      const ny = t.y + (ux * s + uy * c) * step;
+      const refusal = this.stepRefusal(world, id, t, nx, ny);
+      if (i === 0 && refusal === 'deep-water') {
+        this.blocked.delete(body);
+        return true;
+      }
+      if (refusal) continue;
+      if (i === 0) {
+        this.blocked.delete(body);
+        this.moveTo(world, id, t, nx, ny);
+        return false;
+      }
+      to = { x: nx, y: ny };
+    }
+    const last = this.blocked.get(body);
+    const count = last && last.tick === tick - 1 ? last.count + 1 : 1;
+    if (count >= BLOCKED_TICKS_LIMIT) {
+      this.movementCounts.blockedSteps++;
+      this.blocked.delete(body);
+      reject('blocked');
+      return false;
+    }
+    this.blocked.set(body, { tick, count });
+    if (!to) {
+      this.movementCounts.blockedSteps++;
+      return false;
+    }
+    this.movementCounts.sidesteps++;
+    this.moveTo(world, id, t, to.x, to.y);
+    return false;
+  }
+
+  private moveTo(world: World, id: number, t: Transform2D, x: number, y: number): void {
+    t.x = x;
+    t.y = y;
+    world.spatial.markMoved(id);
+  }
+
+  /**
+   * Ground movement: why a body standing at `t` may not step to (nx, ny), or
+   * null when it may. 'deep-water' first (the old shoreline stop), else
+   * 'refused': past the world's wall, onto ground more than
+   * `CLIMB_LIMIT_BLOCKS` higher or `DROP_LIMIT_BLOCKS` lower than its own cell
+   * (`GroundLayer.blockLevel`), and not closer than `BODY_SPACING` to another
+   * living body, unless the two already overlap and the step moves them apart.
+   */
+  private stepRefusal(world: World, id: number, t: Transform2D, nx: number, ny: number): 'deep-water' | 'refused' | null {
+    if (this.geography.isDeepWater(nx, ny)) return 'deep-water';
+    const p = { x: nx, y: ny };
+    this.geography.clamp(p);
+    if (p.x !== nx || p.y !== ny) return 'refused';
+    const ground = this.ground!;
+    const from = ground.cellOf(t.x, t.y);
+    const to = ground.cellOf(nx, ny);
+    if (from.x !== to.x || from.y !== to.y) {
+      const rise = ground.blockLevel(to.x, to.y) - ground.blockLevel(from.x, from.y);
+      if (rise > CLIMB_LIMIT_BLOCKS || -rise > DROP_LIMIT_BLOCKS) return 'refused';
+    }
+    for (const other of world.spatial.within('GahallianBody', nx, ny, BODY_SPACING)) {
+      if (other.id === id || !IS_ALIVE(other)) continue;
+      const ot = other.components['Transform2D'] as Transform2D;
+      const after = Math.hypot(ot.x - nx, ot.y - ny);
+      if (after >= BODY_SPACING) continue;
+      if (after > Math.hypot(ot.x - t.x, ot.y - t.y)) continue; // already overlapping, and this step separates them
+      return 'refused';
+    }
+    return null;
   }
 
   private resolvePoint(world: World, intent: Intent): { x: number; y: number } | undefined {

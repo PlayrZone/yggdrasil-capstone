@@ -66,6 +66,15 @@ export interface ExperimentOptions {
   groundCellSize?: number;
   /** Height of one dug or placed block, metres (default 1). */
   groundBlockHeight?: number;
+  /** Milestone 6: when true (requires `sharedGround`), every body's walk — beings and
+   * the person's body; MoveTo, Follow and Flee — obeys the ground and other bodies:
+   * no climbing or stepping down more than two blocks, no walking into another
+   * living body; deep water stops a walk as it always did; a step refused for
+   * height or a body tries fixed turns, and a body that stays blocked has its act
+   * refused 'blocked' (`YggdrasilSystem`,
+   * docs/unified-lab/MOVEMENT-2026-12-19.md). Off (default) = nothing changes.
+   * Not in `RunFlags` or the recording manifest. */
+  groundMovement?: boolean;
   /**
    * Milestone 6 communication: when true, a conscious (model-driven) being that
    * hears words from someone else thinks at the next tick instead of waiting

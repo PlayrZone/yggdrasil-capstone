@@ -69,6 +69,16 @@ export class GroundLayer {
     return c ? c.placed.length - c.dug : 0;
   }
 
+  /**
+   * A cell's ground in whole blocks, for comparing two cells: the natural height
+   * at the cell's middle in blocks, rounded down, plus the cell's edits. This is
+   * `floor(surfaceAt(middle) / blockHeight)` with the edits added as whole numbers.
+   */
+  blockLevel(cx: number, cy: number): number {
+    const m = this.centreOf(cx, cy);
+    return Math.floor(this.naturalHeight(m.x, m.y) / this.blockHeight) + this.level(cx, cy);
+  }
+
   /** The ground's height at a point: natural height plus the edits of its cell. */
   surfaceAt(x: number, y: number): number {
     const c = this.cellOf(x, y);

@@ -1,5 +1,8 @@
 import {
+  BLOCKED_TICKS_LIMIT,
   CLASSIC_SCALE,
+  CLIMB_LIMIT_BLOCKS,
+  DROP_LIMIT_BLOCKS,
   Experiment,
   OUTSIDE_SPEAKER_ID,
   TICKS_PER_DAY,
@@ -29,6 +32,7 @@ import {
   goalWord,
   isDetached,
   KindCodec,
+  LAB_GROUND_MOVEMENT,
   resourceBuffers,
   SPEECH_HEARERS_CAP,
   STAGE_ADULT,
@@ -227,13 +231,15 @@ const REFUSAL_WORDS: Record<string, string> = {
   'at-ceiling': 'the pile is as high as the run lets it go',
   occupied: 'a living body stands there',
   'not-placeable': 'only stone, clay or wood can be placed',
+  blocked: `blocked — the straight way was refused ${BLOCKED_TICKS_LIMIT} ticks in a row (ground more than ${CLIMB_LIMIT_BLOCKS} blocks higher or ${DROP_LIMIT_BLOCKS} blocks lower, the world's wall or another living body)`,
 };
 
 /** An event by or aimed at the person's body, in words. */
 function personPhrase(e: SimEvent): string {
   if (e.type === 'IntentRejected') {
     const reason = String(e.payload['reason'] ?? '');
-    return `could not ${String(e.payload['intentKind'] ?? 'act').toLowerCase()}: ${REFUSAL_WORDS[reason] ?? reason}`;
+    const kind = String(e.payload['intentKind'] ?? 'act');
+    return `could not ${kind === 'MoveTo' ? 'move' : kind.toLowerCase()}: ${REFUSAL_WORDS[reason] ?? reason}`;
   }
   if (e.type === 'GatherFailed') return `could not gather: the ${String(e.payload['nodeKind'] ?? 'node')} is empty`;
   return eventPhrase(e.type, e.payload);
@@ -621,6 +627,8 @@ export class SimHost {
       seed,
       agentCount: population,
       sharedGround: true,
+      // Whether every body's walk obeys that ground and the other bodies (engine `groundMovement`).
+      ...(LAB_GROUND_MOVEMENT ? { groundMovement: true } : {}),
       // A model-driven being thinks again when it hears words, and its prompt
       // carries its conversations and what it was told (engine `conversation`).
       // Reflex beings are untouched by it.
