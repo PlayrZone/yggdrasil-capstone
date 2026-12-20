@@ -1,0 +1,90 @@
+commit:   c5591e748b26992459aee3d1e1d329838e68d3fb
+dirty:    no
+started:  2026-12-20T01:04:28Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  typecheck + full test suites (engine, db, mcp-server, lab)
+----------------------------------------------------------------
+
+### pnpm --filter @yggdrasil/engine typecheck
+
+> @yggdrasil/engine@0.1.0 typecheck C:\dev\yggdrasil-capstone\packages\engine
+> tsc -p tsconfig.json --noEmit
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/engine test
+  n=10 EXCHANGEABLE, lognormal magnitudes: permutation 0.0517 · sign 0.0220 · BOTH REQUIRED 0.0147
+  n=10 MEAN-ZERO SKEWED (NOT exchangeable): permutation 0.1503 · sign 0.1347 · BOTH REQUIRED 0.0933
+  the assumption is SIGN SYMMETRY, not a list of distributions.
+
+ ✓ test/eval-cluster.test.ts (13 tests) 202842ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > reproduces the reviewer's pseudo-replication on the OLD pair-level rule, and holds alpha on the new one 2035ms
+   ✓ W1-E · S1 · the unit of analysis is the RUN, not the pair > prices what the cluster rule COSTS, so the pilot can size for it 200607ms
+ ✓ test/materials.test.ts (4 tests) 2ms
+
+ Test Files  77 passed (77)
+      Tests  1031 passed (1031)
+   Start at  19:04:32
+   Duration  224.77s (transform 1.69s, setup 0ms, collect 23.52s, tests 571.84s, environment 11ms, prepare 6.77s)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/db test
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:205240) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ test/research-db.test.ts (16 tests) 42ms
+ ✓ test/bounded-query.test.ts (8 tests) 5135ms
+   ✓ time-bounded query (killable child) > kills the child on a runaway query and the PID is really gone 920ms
+   ✓ time-bounded query (killable child) > leaves zero extra processes after ten runaway queries in a row 3199ms
+   ✓ time-bounded query (killable child) > honours a per-call timeout and passes parameters through 485ms
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  19:08:18
+   Duration  5.47s (transform 88ms, setup 0ms, collect 154ms, tests 5.18s, environment 0ms, prepare 187ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/mcp-server test
+ ✓ test/evalTools.test.ts (12 tests) 8167ms
+   ✓ the eval tools are registered and free by default > runs an A/B on the free mocks and reports paired differences with a manifest 939ms
+   ✓ the eval tools are registered and free by default > runs the four-arm decomposition when asked for it 1386ms
+   ✓ the eval tools are registered and free by default > separates the mock populations through the probe tool 974ms
+   ✓ the eval tools are registered and free by default > judges blinded traces by the PAIR, and says what that many pairs could decide 1093ms
+   ✓ the paid path needs allowPaid AND a named budget > runs the real provider client over the stub and charges every call 766ms
+   ✓ the MCP surface cannot touch the human override file > never creates it, whatever is asked of any tool 1745ms
+ ✓ test/reports.test.ts (3 tests) 10ms
+
+ Test Files  5 passed (5)
+      Tests  37 passed (37)
+   Start at  19:08:25
+   Duration  8.71s (transform 1.14s, setup 0ms, collect 3.72s, tests 13.26s, environment 1ms, prepare 418ms)
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab typecheck
+
+> @yggdrasil/lab@0.3.12 typecheck C:\dev\yggdrasil-capstone\packages\lab
+> tsc -p tsconfig.node.json && tsc -p tsconfig.web.json
+
+### exit code: 0
+
+### pnpm --filter @yggdrasil/lab test
+ ✓ test/simSave.test.ts (7 tests) 9965ms
+   ✓ save and restore through the worker > a scripted person sequence: saved, restored on a fresh host, verified identical — hole, inventory and fingerprint 1046ms
+   ✓ save and restore through the worker > a save with one command removed is refused, both fingerprints given, and no world is offered 976ms
+   ✓ a run with a model-driven being > is replayed from its recorded replies with ZERO model requests, verified; new thinks then go to the model 3817ms
+   ✓ a run with a model-driven being > restored without a key: verified, the being stays model-driven, and no request is made during the replay 1330ms
+   ✓ export > every file parses line by line and its counts match the run 956ms
+   ✓ export > the hidden table is in no file when reveal is off, and only in its own file when on 1839ms
+ ✓ test/reportsIpc.test.ts (3 tests) 10ms
+
+ Test Files  16 passed (16)
+      Tests  596 passed (596)
+   Start at  19:08:41
+   Duration  12.36s (transform 1.39s, setup 0ms, collect 5.21s, tests 22.92s, environment 2ms, prepare 1.44s)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-20T01:08:54Z

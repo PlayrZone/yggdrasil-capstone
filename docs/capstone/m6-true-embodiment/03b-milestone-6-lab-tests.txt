@@ -1,0 +1,71 @@
+commit:   c5591e748b26992459aee3d1e1d329838e68d3fb
+dirty:    no
+started:  2026-12-20T01:09:02Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  lab: vitest run <the Milestone 6 test files> --reporter=verbose
+----------------------------------------------------------------
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+ RUN  v2.1.9 C:/dev/yggdrasil-capstone/packages/lab
+ ✓ test/simMinds.test.ts > switching a being to the language model > everyone starts on the built-in policy
+ ✓ test/simMinds.test.ts > switching a being to the language model > is refused in a run built without a model
+ ✓ test/simMinds.test.ts > switching a being to the language model > produces llm-requests for that being only, carrying the seed; its words are marked as the model's and no one else's are 301ms
+ ✓ test/inspection.test.ts > the interaction record > lists a scripted sequence of the person’s acts exactly, with the engine’s reasons, and counts them
+ ✓ test/inspection.test.ts > the interaction record > drops the oldest entries at its cap and counts every one it dropped; the per-body counts include them
+ ✓ test/inspection.test.ts > the interaction record > takes physical acts and refusals only: no speech, no consequence
+ ✓ test/inspection.test.ts > the inspect query for a being > returns its own memories newest first and pages back through them; its decisions and plan are the run’s 493ms
+ ✓ test/simMinds.test.ts > switching a being to the language model > a call refused by the cap: retried once, then the being carries on under its built-in policy and asks again at its next think
+ ✓ test/simMinds.test.ts > what a being was told by the person > is marked as the person's words in the detail, never as a being's
+ ✓ test/simMinds.test.ts > the client: a refused call is a visible state > reports the refusal, for which being, and re-reads the counter from main
+ ✓ test/simMinds.test.ts > the words the minds panel uses > the control is disabled, with its reason, without a key or without a model in the run
+ ✓ test/simMinds.test.ts > the words the minds panel uses > cadence is computed from the lab clock: one call per interval, per minute at the current speed
+ ✓ test/simSave.test.ts > save and restore through the worker > a scripted person sequence: saved, restored on a fresh host, verified identical — hole, inventory and fingerprint 1034ms
+ ✓ test/simSave.test.ts > save and restore through the worker > a save with one command removed is refused, both fingerprints given, and no world is offered 1015ms
+ ✓ test/simSave.test.ts > save and restore through the worker > a file that is not a valid save is refused before anything runs
+ ✓ test/simSave.test.ts > a run with a model-driven being > is replayed from its recorded replies with ZERO model requests, verified; new thinks then go to the model 3805ms
+ ✓ test/callGuard.test.ts > the cap > is the engine ceiling, 2,000, a constant
+ ✓ test/callGuard.test.ts > the cap > a missing counter file is 0 calls made
+ ✓ test/callGuard.test.ts > the cap > call 2,000 succeeds and call 2,001 is refused without calling the provider (every call made through the guard) 4730ms
+ ✓ test/callGuard.test.ts > the cap > the count is on disk before the request goes out
+ ✓ test/callGuard.test.ts > the cap > survives a new guard on the same file
+ ✓ test/callGuard.test.ts > the cap > a counter written by an earlier session at 2,000 refuses a fresh guard
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (not JSON) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (empty) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (a negative count) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (a count as a string) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (a fraction) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (no count) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a corrupt counter (an array) refuses every call and says so
+ ✓ test/callGuard.test.ts > the cap > a counter that is a directory (cannot be read) refuses every call
+ ✓ test/callGuard.test.ts > the cap > a lock held by someone else refuses (after waiting) rather than counting blind 2005ms
+ ✓ test/callGuard.test.ts > the cap > a failed request still counts: it went out
+ ✓ test/callGuard.test.ts > the cap > a network error still counts, and is logged as the error
+ ✓ test/callGuard.test.ts > no argument, IPC message or environment variable changes the limit > environment variables are ignored
+ ✓ test/callGuard.test.ts > no argument, IPC message or environment variable changes the limit > the guard and its IPC read take nothing that could carry a limit
+ ✓ test/callGuard.test.ts > no argument, IPC message or environment variable changes the limit > a seed is logged only when it is a short string
+ ✓ test/callGuard.test.ts > the one door > the lab constructs a FireworksMindBackend in exactly one place, and it is the guard
+ ✓ test/callGuard.test.ts > the call log > has one line per call with what was sent and what came back, and nothing key-shaped
+ ✓ test/callGuard.test.ts > the call log > a reply that echoes the key is logged with the key cut out
+ ✓ test/callGuard.test.ts > the call log > a refused call writes no log line (nothing was sent)
+ ✓ test/callGuard.test.ts > through llm:complete and the engine retry > a retry is a second call, counted and logged
+ ✓ test/callGuard.test.ts > through llm:complete and the engine retry > an input carrying conversations, its own words said to all and told things passes main's guard and prompt rebuild, and the billed prompt has both sections
+ ✓ test/callGuard.test.ts > through llm:complete and the engine retry > at the cap the being gets its built-in plan; the provider is never called and nothing is counted
+ ✓ test/simSave.test.ts > a run with a model-driven being > restored without a key: verified, the being stays model-driven, and no request is made during the replay 1374ms
+ ✓ test/simSave.test.ts > export > every file parses line by line and its counts match the run 948ms
+ ✓ test/simSave.test.ts > export > the hidden table is in no file when reveal is off, and only in its own file when on 1819ms
+ ✓ test/runFiles.test.ts > run:save > writes a valid save where the dialog says
+ ✓ test/runFiles.test.ts > run:save > refuses before any dialog: not text, oversize, not JSON, unknown field, another version
+ ✓ test/runFiles.test.ts > run:save > a cancelled dialog writes nothing
+ ✓ test/runFiles.test.ts > run:open > reads and checks the chosen file
+ ✓ test/runFiles.test.ts > run:open > refuses an oversize file without reading it, and a file with an unknown field or another version
+ ✓ test/runFiles.test.ts > run:export > writes the files into a new subfolder of the chosen folder
+ ✓ test/runFiles.test.ts > run:export > refuses unknown names, paths, duplicates, extra fields, non-text, no manifest and oversize
+ ✓ test/runFiles.test.ts > the test-only dialogs > answer from the folder they were given
+ ✓ test/runFiles.test.ts > the test-only dialogs > are used by main only when the variable is set and the lab is not a packaged build
+ ✓ test/runFiles.test.ts > the test-only dialogs > readSaveText is the one check on both sides of the disk
+ Test Files  5 passed (5)
+      Tests  56 passed (56)
+   Start at  19:09:04
+   Duration  12.00s (transform 985ms, setup 0ms, collect 4.80s, tests 18.24s, environment 1ms, prepare 429ms)
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-20T01:09:16Z

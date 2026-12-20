@@ -1,0 +1,86 @@
+YGGDRASIL LAB v0.3.12 — ON-SCREEN CHECK LOG (Milestone 6 evidence)
+Packaged exe: C:\dev\yggdrasil-capstone\packages\lab\dist\m6\win-unpacked\Yggdrasil Lab.exe — 188,794,880 bytes
+Repo commit: c5591e748b26992459aee3d1e1d329838e68d3fb (2026-12-19 19:03:32 -0600), "chore(lab): v0.3.12 - Milestone 6 build ..."
+Run seed: m6-packaged-run    Unknown-materials (option) seed: m6-packaged    Population: 2
+Date/time: packaged session started 2026-12-19 19:28:56 CST; unpackaged session ended 2026-12-19 19:58 CST
+Sections A–H: PACKAGED build (pid 215908, CDP port 9461, YGG_HOME=...\m6-packaged\pk-home, fresh --user-data-dir, FIREWORKS_API_KEY='', ELECTRON_RENDERER_URL='')
+Section I:    UNPACKAGED build of the same commit (node_modules\electron\dist\electron.exe . ; pid 180748, port 9462, YGG_HOME=...\m6-packaged\dev-home, YGG_TEST_DIALOG_DIR=...\m6-packaged\dev-dialog; out\ was NOT rebuilt — built 19:09 today)
+Viewport for every screenshot: 1700x1050 (CDP device-metrics override). Screenshots are in this folder.
+Driver: drive.mjs (command-file CDP driver), helpers.js, act.sh in this folder. No model call was made; no key was typed or read; no .env/settings file was read.
+
+== A. Start (packaged) ==
+OBSERVED: the window, first read 3 s after launch, said "mind: reflex" (read before anything else was done; the driver refuses to continue otherwise).
+OBSERVED: header version label: "Yggdrasil Lab" "v0.3.12".
+OBSERVED: stats panel: "model calls: 0 of 2,000 used" (also shown in the top banner beside "Save key").
+OBSERVED: top banner: "⚠ LLM minds need a Fireworks API key — this is the consciousness the lab trains." with an empty key field (placeholder "fw_…") and a "Save key" button. Nothing was typed in it.
+OBSERVED: World-tab defaults before my changes: seed "genesis-01", "POPULATION: 150", unknown-materials box unchecked. I set Seed "m6-packaged-run", ticked "Unknown materials in the next world (six unfamiliar kinds, each with a hidden effect when eaten)", set "Their seed (separate from the world's)" to "m6-packaged", Population 2, New world, 30×. Stats then: "2 / 2 alive Day 1 reflex idle 0 knowledge mind: reflex model calls: 0 of 2,000 used".
+OBSERVED: per-being control (Voxel World tab, "Minds" section): each of "#1828 (Eskeisk)" and "#1829 (Feneira)" has a select "mind: built-in policy / mind: language model" that is disabled (DOM disabled=true), tooltip "no API key is saved, so no language model can be called".
+OBSERVED: reason text on the page (shown in red/orange): "The language model cannot be chosen now: no API key is saved, so no language model can be called."
+OBSERVED: packaged-01-start.png — World tab, 2D map with "Feneira" and "Eskeisk" pins, right panel: seed m6-packaged-run, unknown-materials ticked, their seed m6-packaged, POPULATION: 2, 30× selected, "mind: reflex", "model calls: 0 of 2,000 used".
+
+== B. World (packaged) ==
+OBSERVED: Voxel World tab "Ground (true scale)" draws a blocky grass ground with Eskeisk's figure and label "#1828 (Eskeisk) · standing · no plan · well" (packaged-02-ground-view-and-materials.png). Caption: "Ground view, 1 run unit = 1 m: the run's plane from (279, 1116) to (471, 1308), 192 m across, centred on #1828".
+OBSERVED: "Whole world (overview, squeezed)" draws the whole map (lakes ringed by sand/clay, forest clusters, stone band, coast) with both beings' labels; caption "in view: 2 of 2 beings, 1953 of 1953 resource nodes" and "the run's 2000-unit plane squeezed onto 192 m at 0.096 m/unit" (packaged-03-whole-world-overview.png).
+OBSERVED: materials listed by name with node counts — ground view: "vigavi (its nodes: vigaviSource) — 0 nodes in view of 21 in the world", "maguva … 0 … of 21", "fufutu … 1 nodes in view of 21", "goleda … 0 … of 21", "vugibi … 0 … of 21", "temivu … 0 … of 21"; overview: all six "21 nodes in view of 21 in the world".
+OBSERVED: before using the reveal control, a text search of document.body.innerText found none of: "hidden:", "relieves hunger", "against the hidden table", "hungerRelief", "sickTicks", "poison", "heals". The reveal checkbox "Reveal the hidden properties (researcher only — the beings never see this)" was unchecked.
+
+== C. A body in the run (packaged) ==
+OBSERVED: after "Enter the world": "You — a body in the run (entity #1956) at (377.8, 1212.3)", needs "hunger 30, rest 20, safety 10, company 30 · health 100", "You carry …: carries nothing".
+OBSERVED: "Seen by (the beings whose perception includes your body now — the run's answer): #1828 (Eskeisk) at 1.5 m". Later during the walk it read "#1828 (Eskeisk) at 17.3 m", "… at 64.0 m", and "no one" when out of sight.
+OBSERVED: walking with W/A/S/D moved the body (e.g. W 0.8 s: (377.8,1212.3) → (377.8,1216.3); D: x −4).
+OBSERVED: gather within reach — clicked a bush beside the body: The run says "tick 200: you — gathered berry"; carry "berry 1" (packaged-04-gathered-berry.png shows the bush beside the body, "berry 1", Eat/Give buttons).
+OBSERVED: gather out of reach — walked ~7.5 m away and clicked the same bush: "tick 264: you — could not gather: too far (the run's reach is 2.5 m)" (packaged-05-gather-refused-out-of-reach.png).
+
+== D. Shared ground (packaged) ==
+OBSERVED: dig: "tick 294: you — dug a block of stone out of the ground (level now -1)"; carry became "berry 1, stone 1".
+OBSERVED: place (right-click): "tick 323: you — placed a block of stone (level now 1)"; carry back to "berry 1".
+OBSERVED: packaged-06-hole-and-placed-block.png — one missing grass block (hole, left of the body) and one placed block (right of the body) are both drawn; the placed "stone" block is drawn brown, not grey.
+OBSERVED (1) body in a hole: dug a 2-cell trench to level -2 beside the body (ticks 632–743; "tick 716/743: … (level now -2)"), then tapped D once (body (354.8,1225.6) → (353.3,1225.6)). packaged-07-body-standing-in-2-deep-trench.png shows the body inside the trench: only head and shoulders above the surrounding grass, legs hidden by the trench walls, the trench walls drawn beside it. The inspector's interaction list (F) confirms the trench cell at (353.6,1225.9) was dug twice (ticks 660, 716).
+OBSERVED (2) refused step: the Lab showed, verbatim, "tick 1198: you — could not move: blocked — the straight way was refused 20 ticks in a row (ground more than 2 blocks higher or 2 blocks lower, the world's wall or another living body)". Situation: I had stacked 3 stone blocks on one column (ticks 971, 1053, 1080, "level now 1/2/3", all at (353.6,1210.9)) next to a 1-high block (tick 1024 at (353.6,1210.1)); the body went up onto the 3-high column and then could not step off it. Holding W for 1 s twice moved it only 0.3 m; holding W 4 s produced the line above. packaged-08-step-refused-on-3-high-pillar.png shows the body standing on top of the 3-block pillar with that line first under "The run says". It got down afterwards by walking S (the way it came up).
+NOT CONFIRMED: a refusal when walking at a 3-deep pit or a 3-high wall from level ground. Tried: (a) walking out of a trench after a dig reported "level now -3" — the body walked out 17.5 m with no refusal; the inspector later showed that -3 dig (tick 795, at (353.6,1226.6)) was the neighbouring trench cell, not the body's own cell; (b) walking at the single 3-high column from the ground — the body went past/around it, no refusal shown (matches the caption: a body gets round obstacles about three blocks wide). The only refusal I saw on screen was the pillar case above.
+OBSERVED (method note): clicking on the floor of an existing hole usually dug a DIFFERENT (neighbouring) column at "level now -1" instead of deepening it (three clicks aimed into one hole made a 3-cell trench); clicking on the body's own figure dug cells I could not see (ticks 893, 921). One attempt to orbit the camera by a synthetic drag was taken as a dig click (tick 557).
+
+== E. Unknown material (packaged) ==
+OBSERVED (method note, not from the Lab): I located the fufutu node with an offline engine probe (probe\nodes.probe.ts, capstone engine, same seeds) — node #1891 at (419.5, 1181.8). The Lab itself gives no node positions; on screen it is drawn as a small magenta/pink cube.
+OBSERVED: gather: "tick 1659: you — gathered fufutu"; carry "berry 1, fufutu 1, stone 6" (packaged-09-gathered-unknown-fufutu.png shows the pink cube beside the body and "Eat 1 fufutu").
+OBSERVED: needs before eating: "hunger 69.2, rest 70.4, safety 7.1, company 62.2 · health 98.2".
+OBSERVED: eat: "tick 1681: you — ate fufutu"; needs ~1.2 s later at 30×: "hunger 69.7, rest 71.1, safety 9.2, company 62.7 · health 97.8" (no hunger relief).
+OBSERVED: discovery report (reveal off): "your body · fufutu: gathered 1, ate 1, hunger change from those meals 0"; text search still found no "hidden:" / "relieves hunger" (packaged-10-ate-fufutu-discovery-report-hidden.png).
+OBSERVED: reveal on — each material line gains "· hidden: …": vigavi "eating one relieves hunger by 25, and does not sicken"; maguva "by 0, and does not sicken"; fufutu "by 0, and does not sicken"; goleda "by 8, and sickens for 300 ticks"; vugibi "by 55, and does not sicken"; temivu "by 0, and sickens for 600 ticks"; the report adds "Each rule is graded against the hidden table." (packaged-11-reveal-on-hidden-table.png). I turned reveal off again afterwards.
+
+== F. Inspection (packaged, tick 1704, day 1) ==
+OBSERVED: "Inspecting #1828 (Eskeisk)" — goals "explore"; "Current plan (on step 2 of 2)": "MoveTo · x 506.8 · y 1251.1", "▶ Idle · durationTicks 60".
+OBSERVED: "Why this plan": "tick 1606 (day 1) — decided by the built-in policy (trigger: planCompleted)"; "branch of the policy that chose it: nothing pressing: explore"; needs "hunger 16.2, rest 68.2, safety 0.6, socialConnection 60.7".
+OBSERVED: "Decisions (14 in all; the latest 14 kept)" but only 8 lines listed (ticks 1467 … 695).
+OBSERVED: interactions: "Eat: 1 succeeded · 0 failed", "Gather: 1 succeeded · 0 failed"; "day 1 · tick 910 · Gather berry (#1669) at (413.0, 1235.5) · done", "tick 911 · Eat berry … · done".
+OBSERVED: first memories: "day 1 · SufferedExposure · own experience · salience 0.54", then five "PlacedBlock · saw it · stone · salience 0.30", "DugGround · saw it · stone · salience 0.30", "AteFood · own experience · berry · salience 0.40"; "holds 21 of 21 ever formed". The memory lines do not name who placed/dug. (packaged-12-inspector-being-why-this-plan.png)
+OBSERVED: "Inspecting your body": "Your body has no mind: it has no goals and no memories. Its decisions are your accepted commands."; "Why this plan … tick 1681 (day 1) — decided by your command"; "Decisions (190 in all; the latest 20 kept)" with 8 lines shown, each "your command · Gather/Idle/MoveTo"; interactions "Dig: 12 succeeded · 0 failed", "Eat: 1 succeeded · 0 failed", "Gather: 2 succeeded · 1 failed", "MoveTo: 0 succeeded · 1 failed", "Place: 6 succeeded · 0 failed", with per-act lines incl. "tick 1198 · MoveTo at (353.6, 1211.0) · failed: blocked" and "tick 264 · Gather at (356.3, 1219.8) · failed: out-of-range" (packaged-13-inspector-your-body.png).
+
+== G. To about day 3 (packaged, 120× then 600×) ==
+OBSERVED: reached "Day 3" (tick ~5481). Both alive; "Deaths 0", "Builds 0", "Exchanges 0".
+OBSERVED: "What the beings carry": "#1828 (Eskeisk): carries nothing (as of day 2)", "#1829 (Feneira): carries nothing (as of day 2)". My body: "stone 6".
+OBSERVED: Eskeisk interactions (whole run): Eat 2, Gather 2 — berry (#1669) tick 910/911, tuber (#1714) tick 3229/3230. Feneira: Eat 2, Gather 2 — berry (#208) tick 848/849, tuber (#1694) tick 4120/4121. Neither being dug or placed anything (no Dig/Place rows).
+OBSERVED: speech (all by Eskeisk, all marked "the built-in policy's line, not a model's"): tick 2720 "Stay near. It is safer together." (heard by my body at 83.1 m), tick 2927 and 2969 same line (at 0.6 m), tick 4266 "You there — are you well?" (at 18.0 m; The run says "#1828 (Eskeisk) — utterance spoken, to you"). Feneira said nothing.
+OBSERVED: my body ate its berry by itself: "day 1 · tick 2358 · Eat berry · done"; the inspector explains "at critical hunger, carrying nourishing food, it puts an Eat step in front of the current step." My body at day 3: hunger 100, health 76.5.
+OBSERVED: Eskeisk at day 3: goal "get to safety (serves safety)", branch "safety: wander (no shelter, wood or tree in sight)". Feneira: goal "sleep", branch "rest: sleep where it is (no shelter in sight)".
+
+== H. End (packaged) ==
+OBSERVED: "mind: reflex" and "model calls: 0 of 2,000 used" at day 3 (packaged-14-end-day3-mind-reflex-0-calls.png).
+OBSERVED: YGG_HOME (pk-home) listing after the app closed: empty — 0 files; no model-calls.json, no model-calls.jsonl.
+OBSERVED: console warnings for the whole session: only "THREE.WARNING: Multiple instances of Three.js being imported."
+
+== I. Save / Open / Export (UNPACKAGED build, same commit) ==
+OBSERVED: started fine; "mind: reflex" at boot; "Yggdrasil Lab v0.3.12"; same seeds/population; body entered at (377.8, 1212.3) as in the packaged run.
+OBSERVED: dug two blocks: "tick 6: … (level now -1)", "tick 36: … (level now -1)"; carry "stone 2" (dev-10-two-holes-before-save.png shows both holes).
+OBSERVED: ran to "Day 2" (600× at the end). MY MISTAKE, reported: my first click matched "Save key" (empty key field, nothing typed) instead of "Save run…". Afterwards: still "mind: reflex", "model calls: 0 of 2,000 used", the key warning banner unchanged, dev-home still empty.
+OBSERVED: Save run…: "Saved at tick 2677 (day 2) to <scratch>\m6-packaged\dev-dialog\run.yggsave.json." (dev-11-saved.png).
+OBSERVED: New world: Day 1, no body, "cells the run has dug or built on, drawn in the ground view: 0" (dev-12-new-world.png).
+OBSERVED: Restore a save…: "Restored and verified identical at tick 2677 (day 2). The run is paused." Body back at (377.8, 1212.3), carry "stone 2" (same), needs identical to before the save ("hunger 92.4, rest 100, safety 64.3, company 82.1 · health 85.9"), edited cells 2; both holes drawn again (dev-13-restored.png). The "The run says" list read "nothing yet" after restore (the earlier notes were not restored).
+OBSERVED: Export (reveal off): "Exported to …\dev-dialog\yggdrasil-run-export-20261220-015737: manifest.json (2509 bytes), decisions.jsonl (47637 bytes), interactions.jsonl (954 bytes), conversation.jsonl (0 bytes), ground-edits.jsonl (78 bytes), person-log.jsonl (328 bytes), beings.json (3152 bytes), discovery.json (478 bytes)." (dev-14-exported.png). The folder timestamp 20261220-015737 is UTC; local time was 19:57 on 12-19.
+OBSERVED: files written (bytes / lines by wc -l): run.yggsave.json 894 / 0 (no trailing newline); manifest.json 2509 / 79; decisions.jsonl 47637 / 116; interactions.jsonl 954 / 6; conversation.jsonl 0 / 0; ground-edits.jsonl 78 / 2; person-log.jsonl 328 / 3; beings.json 3152 / 126; discovery.json 478 / 34.
+OBSERVED: text search for "hungerRelief", "sickTicks", "relieves hunger by", "sickens" in every export file and the save: 0 matches. The only "hidden" hits are in manifest.json: line 36 "hiddenTable": "withheld: the reveal control was off at export, so no file contains it" and line 76 (a description "…without the hidden table…"). discovery.json lists only name/source/nodes per material and "rows": [].
+OBSERVED: ground-edits.jsonl: {"x":505,"y":1615,"dug":1,"placed":[]} and {"x":503,"y":1614,"dug":1,"placed":[]}.
+
+== Cleanup ==
+OBSERVED: both apps closed by the driver killing its own spawned PID (215908 packaged, 180748 unpackaged; paths checked beforehand). Afterwards the only yggdrasil-capstone processes are the owner's 163408 (+ children 172220, 155892, 80600) under \dist\win-unpacked\.
+OBSERVED: `git -C C:\dev\yggdrasil-capstone status --porcelain` printed nothing (exit 0).

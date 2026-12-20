@@ -1,5 +1,14 @@
 # Yggdrasil Lab
 
+## COS650 Capstone — Milestone 6: true embodiment and environmental interaction
+
+- **Build under evaluation:** Yggdrasil Lab **v0.3.12**, tag [`milestone-6-true-embodiment`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-6-true-embodiment). Installer: [YggdrasilLab-Setup-0.3.12.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-6-true-embodiment/YggdrasilLab-Setup-0.3.12.exe) (Windows, unsigned).
+- **New in the engine (each behind an option that is off by default):** a person's body inside the run; a ground the run owns that both kinds of body dig and build on; conversation for model-driven beings; movement that obeys the ground and other bodies; six unfamiliar materials with a hidden effect and a discovery report; a record of why each plan was chosen; save and restore by replay, verified identical or refused. Design notes: [`docs/unified-lab`](docs/unified-lab/) (the files dated 2026-12-19).
+- **New in the lab:** your body is seen by the beings, gathers from the run's trees and gives to a being; digging and placing change the run; a per-being switch to a hosted language model behind a fixed cap of 2,000 calls; an inspector (goals, plan, why this plan, interactions, memories); unknown materials with a researcher-only reveal; Save, Restore and Export.
+- **Evidence and research record:** [docs/capstone/m6-true-embodiment](docs/capstone/m6-true-embodiment/README.md).
+- **Project management:** [Trello board](https://trello.com/b/JwO9UkwO/yggdrasil-cos650-capstone-week-2-nov-2026).
+- **Not claimed:** no model was called for the evidence and the hosted-model path has never been run against the real provider; no being has discovered anything about an unfamiliar material; in the lab's two-being runs no being has yet dug or placed a block; the movement comparison is two seeds.
+
 ## COS650 Capstone — Milestone 5: a shared world, hearing, inventories
 
 - **Build under evaluation:** Yggdrasil Lab **v0.3.11**, tag [`milestone-5-shared-world`](https://github.com/PlayrZone/yggdrasil-capstone/releases/tag/milestone-5-shared-world). Installer: [YggdrasilLab-Setup-0.3.11.exe](https://github.com/PlayrZone/yggdrasil-capstone/releases/download/milestone-5-shared-world/YggdrasilLab-Setup-0.3.11.exe) (unsigned; Windows SmartScreen asks to confirm).

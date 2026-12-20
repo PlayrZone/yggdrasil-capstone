@@ -1,0 +1,5 @@
+Roster check rerun alone, three times, at commit c5591e748b26992459aee3d1e1d329838e68d3fb (node e2e/accept.mjs --only=roster)
+In the full run (07-accept-log.txt) it failed: 34 of 36 clicks selected the aimed row.
+rerun 1: pass=True {"clicks": 36, "right": 36, "wrong": [], "stillMs": 12000, "orderHeld": true}  started 2026-12-20T01:18:26.274Z
+rerun 2: pass=True {"clicks": 36, "right": 36, "wrong": [], "stillMs": 12000, "orderHeld": true}  started 2026-12-20T01:21:18.385Z
+rerun 3: pass=True {"clicks": 36, "right": 36, "wrong": [], "stillMs": 12000, "orderHeld": true}  started 2026-12-20T01:24:10.311Z

@@ -1,0 +1,35 @@
+commit:   c5591e748b26992459aee3d1e1d329838e68d3fb
+dirty:    no
+started:  2026-12-20T01:09:41Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  electron-vite build, then electron-builder --win -c.directories.output=dist/m6
+----------------------------------------------------------------
+gahalla commit bundled: 3960d4f5aa2a681197fc4b8ea841c36e57f5e85a
+✓ 408 modules transformed.
+rendering chunks...
+../../out/renderer/index.html                         0.71 kB
+../../out/renderer/assets/worker-By6ySZ2o.js        548.43 kB
+../../out/renderer/assets/index-D9FJ0zTQ.css         40.01 kB
+../../out/renderer/assets/GLTFLoader-gnkhePu-.js    102.51 kB
+../../out/renderer/assets/index-DCg2xZ2T.js       3,756.40 kB
+✓ built in 3.50s
+### build exit code: 0
+  • loaded configuration  file=C:\dev\yggdrasil-capstone\packages\lab\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\m6\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\m6\win-unpacked\Yggdrasil Lab.exe
+  • signing with signtool.exe  path=dist\m6\win-unpacked\Yggdrasil Lab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building        target=nsis file=dist\m6\YggdrasilLab-Setup-0.3.12.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\m6\win-unpacked\resources\elevate.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\m6\__uninstaller-nsis-@yggdrasillab.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\m6\YggdrasilLab-Setup-0.3.12.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\m6\YggdrasilLab-Setup-0.3.12.exe.blockmap
+### package exit code: 0  finished: 2026-12-20T01:10:09Z
+-rwxr-xr-x 1 hakim 197609 84197119 Dec 19 19:10 packages/lab/dist/m6/YggdrasilLab-Setup-0.3.12.exe
+e092444125db50b827de8997c714ef98f7fa6c6710803bf0910b7c613fb9741f *packages/lab/dist/m6/YggdrasilLab-Setup-0.3.12.exe

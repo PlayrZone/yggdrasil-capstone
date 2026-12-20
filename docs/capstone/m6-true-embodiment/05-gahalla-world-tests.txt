@@ -1,0 +1,85 @@
+gahalla commit: 3960d4f5aa2a681197fc4b8ea841c36e57f5e85a   (private repository, local branch feat/render3d-voxel-world)
+gahalla code dirty: no   (engine/, packages/, playground/)
+started:  2026-12-20T01:09:27Z
+----------------------------------------------------------------
+### pnpm exec vitest run --config packages/boot/vitest.config.ts --reporter=verbose
+
+ RUN  v2.1.9 C:/dev/GahallaGameEngine/packages/boot
+
+stdout | src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > builds the same terrain every time, from the run geography alone
+run terrain gahalla-voxel:forager-classic:256x256:blocky: 256x256x37 voxels, height scale 1 m per run metre, block tops 2.25..21.75 m, sea z 2.35 m, water cells 1623 of 16384; build 321 ms (headless, no material)
+
+stdout | src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > stands every resource node of the run on the block top, inside the terrain
+run seed "unified-lab-first-slice": 1827 nodes, 18 kinds
+  berryBush: 392 (mesh, 696 verts each)
+  tuberPlant: 302 (mesh, 368 verts each)
+  tree: 268 (mesh, 4352 verts each)
+  fiberPlant: 204 (marker #b9b04a, 24 verts each)
+  stoneDeposit: 106 (mesh, 504 verts each)
+  clayDeposit: 98 (marker #a56a4b, 24 verts each)
+  river: 81 (marker #6a9ad8, 24 verts each)
+  waterSource: 79 (marker #3f6fb8, 24 verts each)
+  mushroomPatch: 56 (marker #e6dccb, 24 verts each)
+  copperVein: 42 (marker #c27a46, 24 verts each)
+  nightshadePlant: 36 (mesh, 696 verts each)
+  ironVein: 34 (marker #7b4a3a, 24 verts each)
+  coalSeam: 34 (marker #2b2b2e, 24 verts each)
+  saltFlat: 30 (marker #f4f4ef, 24 verts each)
+  tinVein: 26 (marker #b8bcc4, 24 verts each)
+  gemVein: 18 (marker #4fb7a8, 24 verts each)
+  silverVein: 14 (marker #dde1e7, 24 verts each)
+  goldVein: 7 (marker #e3b53c, 24 verts each)
+
+stdout | src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > stands every animal of the run on the block top, one body per animal
+run seed "unified-lab-first-slice" at tick 300: 40 animals — deer 17, fish 7, hare 8, boar 3, wolf 3, bear 1, crocodile 1
+
+ ✓ src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > builds the same terrain every time, from the run geography alone 644ms
+ ✓ src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > puts water where the run says water, and the expected ground elsewhere 302ms
+ ✓ src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > stands every resource node of the run on the block top, inside the terrain 438ms
+ ✓ src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > stands every animal of the run on the block top, one body per animal 345ms
+ ✓ src/lab/labRunWorld.test.ts > lab block world — the run’s own ground (headless) > is the same ground whichever run seed is playing (the geography does not depend on it)
+stdout | src/lab/labBlocks.test.ts > lab block world — the run’s ground, drawn (headless) > stands beings on the top face of the highest cube, which is not what surfaceZ says
+block edge 0.75 m; blocky surfaceZ (interpolated, nearest-sample column) vs block top: max |gap| 1.687 m over the sample grid
+
+ ✓ src/lab/labBlocks.test.ts > lab block world — the run’s ground, drawn (headless) > stands beings on the top face of the highest cube, which is not what surfaceZ says 498ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the run’s ground, drawn (headless) > a dug run cell is its column less that many blocks; placed blocks stand on what is left, in their materials 344ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the run’s ground, drawn (headless) > changes after the first report draw exactly the new state, and a cell back to natural is the natural ground again 945ms
+ ✓ src/lab/labBlocks.test.ts > lab block world — the run’s ground, drawn (headless) > the overview is never edited; clearing forgets the run’s cells and rebuilds the ground unedited 1080ms
+stdout | src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (a) draws the run’s heights and water at 1 run unit = 1 m
+true-scale ground (drawn z = run height + 1.50 m):
+  forest window (343.5, 243) 192 m: max |block top - offset - heightAt| 0.755 m over 3000 points (9 over one block); drawn water agrees with isWater at 100.0%
+  mountain window (1743, 903) 192 m: max |block top - offset - heightAt| 0.933 m over 3000 points (104 over one block); drawn water agrees with isWater at 100.0%
+  sea window (0, 903) 192 m: max |block top - offset - heightAt| 1.865 m over 3000 points (10 over one block); drawn water agrees with isWater at 99.7%
+  lake window (543, 1263) 192 m: max |block top - offset - heightAt| 0.250 m over 3000 points (0 over one block); drawn water agrees with isWater at 100.0%
+  river window (703.5, 735) 192 m: max |block top - offset - heightAt| 1.857 m over 3000 points (27 over one block); drawn water agrees with isWater at 99.7%
+
+stdout | src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (a) build cost: 192 m vs 384 m windows
+window build (headless, no material, best of 3): 192 m 218 ms; 384 m 1062 ms
+
+stdout | src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (c) draws exactly the run’s nodes that fall inside the window
+window (343.5, 243): 54 of 1827 nodes; window (903, 903): 34 of 1827 nodes; window (1743, 903): 13 of 1827 nodes
+
+ ✓ src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (a) draws the run’s heights and water at 1 run unit = 1 m 1505ms
+ ✓ src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (a) build cost: 192 m vs 384 m windows 4148ms
+ ✓ src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (b) the run’s own ground edits: one run cell is one column, and an edit stays at its run position when the window moves away and back 1445ms
+ ✓ src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (c) draws exactly the run’s nodes that fall inside the window 771ms
+ ✓ src/lab/labGround.test.ts > lab ground view — the run at true scale (headless) > (d) a node the run reports empty is drawn as a bare stump, and every drawn instance maps back to its run id
+stdout | src/lab/labBridge.test.ts > lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically
+terrain gahalla-voxel:my-first-world:256x256 (worldgen seed "my-first-world", 192x192 m, sea z 7.50); run seed "unified-lab-first-slice", plane scale 0.096 m/unit
+beings alive 2/2 at tick 1200 (founders 2); sampled every 50 ticks
+being 1828 "Gahallian #1828" (body name ""): alive; start (38.9, 136.0, z 18.00) -> end (45.1, 136.1, z 18.00); path 33.4 m, net 6.2 m; z 18.00..18.38; intents seen: -,MoveTo,Idle
+being 1829 "Gahallian #1829" (body name ""): alive; start (99.1, 123.0, z 20.25) -> end (106.0, 126.7, z 21.00); path 31.5 m, net 7.8 m; z 19.50..21.00; intents seen: -,MoveTo,Idle
+z over all samples: min 18.00 m, max 21.00 m; same-seed repeat identical: yes
+wall time: 461 ms (terrain build + 1200 ticks), repeat 406 ms
+
+ ✓ src/lab/labBridge.test.ts > lab bridge — Yggdrasil beings on Gahalla voxel terrain (headless) > stands two beings on the real voxel surface, deterministically 870ms
+ ✓ src/lab/labBridge.test.ts > lab bridge — cosmetic block bodies > derives one stable body per being id, different between ids
+
+ Test Files  4 passed (4)
+      Tests  16 passed (16)
+   Start at  19:09:28
+   Duration  12.29s (transform 1.68s, setup 0ms, collect 5.15s, tests 13.91s, environment 0ms, prepare 260ms)
+
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-20T01:09:41Z

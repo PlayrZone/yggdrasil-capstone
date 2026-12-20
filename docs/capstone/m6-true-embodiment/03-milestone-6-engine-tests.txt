@@ -1,0 +1,90 @@
+commit:   c5591e748b26992459aee3d1e1d329838e68d3fb
+dirty:    no
+started:  2026-12-20T01:08:54Z
+node:     v24.13.1   pnpm: 10.33.2
+command:  engine: vitest run <the Milestone 6 test files> --reporter=verbose
+----------------------------------------------------------------
+ RUN  v2.1.9 C:/dev/yggdrasil-capstone/packages/engine
+ ✓ test/conversation.test.ts > (a) two model-driven beings: hearing sets off the reply > B thinks because it heard A (not on its interval), its prompt carries the words, and A hears the answer
+ ✓ test/conversation.test.ts > (a) two model-driven beings: hearing sets off the reply > two beings that always answer cannot reply faster than REPLY_MIN_GAP_TICKS, and never have two calls pending
+ ✓ test/conversation.test.ts > (b) the person speaks: addressed, overheard, out of earshot > reaches the addressee flagged as said to it, a bystander as overheard, and no one beyond earshot
+ ✓ test/embodiment.test.ts > a person is a body in the run > is an entity with a body, not on the roster and without a mind
+ ✓ test/embodiment.test.ts > a person is a body in the run > (a) is seen by a being in range and not by one out of range; seenBy agrees
+ ✓ test/embodiment.test.ts > a person is a body in the run > (b) gets hungry at the same rate as a being, and Eat relieves it by the same amount
+ ✓ test/embodiment.test.ts > a person is a body in the run > (c) MoveTo covers exactly moveSpeed per tick and stops at deep water like a being
+ ✓ test/embodiment.test.ts > a person is a body in the run > (d) Gather: refused out of range, one stock for one unit in range, and an emptied node is seen empty
+ ✓ test/embodiment.test.ts > a person is a body in the run > (e) Give moves exactly one unit either way, and the being remembers whom it came from
+ ✓ test/embodiment.test.ts > a person is a body in the run > (f) Speak is heard only in earshot, from the person's id; a being's speech lists the person among its hearers
+ ✓ test/embodiment.test.ts > a person is a body in the run > (g) is deterministic: same seed and commands at the same ticks give the same fingerprint; the ledger replays it
+ ✓ test/embodiment.test.ts > a person is a body in the run > (h) a person can starve to death, and the run carries on
+ ✓ test/embodiment.test.ts > a person is a body in the run > (i) the census, analysis and reports run with a person present
+ ✓ test/conversation.test.ts > (c) a conversation is remembered when the two meet again > after 3,000 ticks apart, both prompts carry the earlier exchange with its day
+ ✓ test/conversation.test.ts > (c) a conversation is remembered when the two meet again > keeps only the newest CONVERSATION_LINES_MAX lines with one being
+ ✓ test/conversation.test.ts > (d) told(): words are remembered as unchecked claims, never knowledge > lists a free-text claim with its speaker and leaves the knowledge store unchanged
+ ✓ test/conversation.test.ts > (d) told(): words are remembered as unchecked claims, never knowledge > a structured share-knowledge still goes through testimony intake, with who told it
+ ✓ test/conversation.test.ts > (d) told(): words are remembered as unchecked claims, never knowledge > the inspector shows the three apart: first-hand, structured testimony with its teller, words told
+ ✓ test/movement.test.ts > movement on the run’s own ground > needs sharedGround
+ ✓ test/movement.test.ts > movement on the run’s own ground > (a) a three-block wall stops a walker; it goes round a 3-cell wall; met head-on, a 5-cell wall ends the act “blocked”; (f) a being and the person’s body take the same steps
+ ✓ test/movement.test.ts > movement on the run’s own ground > (b) climbs a two-block step, will not climb three; walks down a two-block drop, will not step off three
+ ✓ test/movement.test.ts > movement on the run’s own ground > (c) a body in a pit three blocks deep cannot walk out; after it digs a step beside it, it can
+ ✓ test/movement.test.ts > movement on the run’s own ground > (d) two bodies walking at each other do not pass through one another and both arrive; two made on one spot separate
+ ✓ test/movement.test.ts > movement on the run’s own ground > (e) a walled-in body has its act refused “blocked” once, on the BLOCKED_TICKS_LIMIT-th tick
+ ✓ test/movement.test.ts > movement on the run’s own ground > (i) deep water stops a walk as it always did: at the shoreline the act is done, with no turn and no refusal
+ ✓ test/movement.test.ts > movement on the run’s own ground > (g) is deterministic: same seed and the same commands give the same fingerprint 365ms
+ ✓ test/movement.test.ts > movement on the run’s own ground > (h) option off: a shared-ground run moves as it did before the rule existed
+ ✓ test/conversation.test.ts > (f) a being is shown its own words said to no one in particular > words said with no target come back in its next prompt under their own section, and nowhere else
+ ✓ test/conversation.test.ts > (f) a being is shown its own words said to no one in particular > keeps only the newest SAID_TO_ALL_MAX, newest first
+ ✓ test/conversation.test.ts > (e) runs with no conscious being are untouched by the option > a reflex run gives the same fingerprint with `conversation` on and off
+ ✓ test/unknown-materials.test.ts > (a) names and the hidden table are a pure function of the option seed > same seed, same materials; another seed, other names and another assignment of effects
+ ✓ test/unknown-materials.test.ts > (a) names and the hidden table are a pure function of the option seed > every seed gets the fixed multiset of effects, and the seed moves each effect between positions
+ ✓ test/unknown-materials.test.ts > (a) names and the hidden table are a pure function of the option seed > names are three consonant-vowel syllables and collide with no word of either forager world
+ ✓ test/unknown-materials.test.ts > (a) names and the hidden table are a pure function of the option seed > a seed outside the pattern is refused; the adapter id carries the seed and parses back
+ ✓ test/unknown-materials.test.ts > (a) names and the hidden table are a pure function of the option seed > every material stands as 21 nodes (3 in each of the seven dry regions)
+ ✓ test/unknown-materials.test.ts > (b) the hidden table does not leak to anything a mind is given > a being among unknown nodes, carrying every unknown material: adapter, ThinkInput, prompt and memories
+ ✓ test/unknown-materials.test.ts > (b) the hidden table does not leak to anything a mind is given > after eating, a memory holds the consequence (the hunger change) and no field of the table
+ ✓ test/unknown-materials.test.ts > (c) a person who eats each material gets exactly the table's effect > through commandPerson
+ ✓ test/unknown-materials.test.ts > (c) a person who eats each material gets exactly the table's effect > a person gathers one unit from a node and carries the material
+ ✓ test/unknown-materials.test.ts > (d) machinery: what the existing learners form when a body is MADE to eat (test double, not discovery) > a sickening material: AteFood(X)->BecameSick goes hypothesis, then held, graded true
+ ✓ test/unknown-materials.test.ts > (d) machinery: what the existing learners form when a body is MADE to eat (test double, not discovery) > a material with no effect: no sickness rule forms
+ ✓ test/unknown-materials.test.ts > (d) machinery: what the existing learners form when a body is MADE to eat (test double, not discovery) > a nourishing material: no rule about it names hunger; only the object-blind "eating eases hunger" exists
+ ✓ test/unknown-materials.test.ts > (d) machinery: what the existing learners form when a body is MADE to eat (test double, not discovery) > the grader knows only the table for unknown materials, and is unchanged for everything else
+ ✓ test/unknown-materials.test.ts > (e) the discovery report counts what happened and changes nothing > counts match the events of a fixed scripted sequence
+ ✓ test/unknown-materials.test.ts > (e) the discovery report counts what happened and changes nothing > calling it does not change the run
+ ✓ test/unknown-materials.test.ts > (f) determinism > same run seed, same option seed, same commands: same fingerprint; another option seed: another run 359ms
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (a) a person digs a cell in reach; the layer shows it and the yield is Dig’s own rule; out of reach is refused
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (b) a person places a carried stone; the inventory loses one; digging it gives the stone back
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (a2) an unaimed Dig never digs under the body: E to its floor, then N; all eight neighbours are within reach
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (c) a being in sight remembers the person’s dig, where and by whom; one out of range does not; its view and prompt say the ground changed
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (d) a being digs through the built-in policy’s own path, and a host reading changes since a cursor gets it
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (e) the gather that empties a node leaves a witness a memory that it is used up; its view shows the node at stock 0
+ ✓ test/ground.test.ts > the run owns its ground, and both kinds of body change it > (f) is deterministic: same seed and the same commands give the same edits and fingerprint
+ ✓ test/decisions.test.ts > decision records > a built-in-policy plan: one record whose plan and needs are the body’s at that moment
+ ✓ test/decisions.test.ts > decision records > a model-driven being: the record carries its thought and words, at the tick the reply landed
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > maps points to cells of its own size, and cells back to their middles
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > digging lowers a cell one block at a time and yields the natural material
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > placing stacks blocks on what is left; digging takes the top placed block back first, as its own material
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > refuses to dig below the floor or build above the ceiling, and changes nothing when it does
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > reports changes since a cursor, including a cell restored to natural
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > sees the edited cells within a radius, with their level and distance
+ ✓ test/ground-layer.test.ts > GroundLayer — the run’s sparse ground edits > rejects a cell or block size that is not a positive number
+ ✓ test/conversation-pin.test.ts > the prompt of a model-driven being with no talk is the prompt it was before > same bytes as the unmodified engine (options as before)
+ ✓ test/conversation-pin.test.ts > the prompt of a model-driven being with no talk is the prompt it was before > same bytes with `conversation` on, when there was no talk
+ ✓ test/replay.test.ts > (S3) a run with a person and unknown materials, saved at an arbitrary tick > restores to the same fingerprint, and both runs stay identical with the same further inputs 438ms
+ ✓ test/replay.test.ts > (S3) a run with a person and unknown materials, saved at an arbitrary tick > a save with one command removed is refused with both fingerprints
+ ✓ test/replay.test.ts > (S3) a run with a person and unknown materials, saved at an arbitrary tick > a save of another format version, or with an unknown field, is refused when read
+ ✓ test/replay.test.ts > (S3) a run with a person and unknown materials, saved at an arbitrary tick > a run that used an intervention the input log does not keep is not saved
+ ✓ test/replay.test.ts > (S1) a run with model-driven beings is replayed from its recorded replies > restores with zero live calls during the replay, verified identical; new thinks then go to the live backend 1497ms
+ ✓ test/replay.test.ts > (S1) a run with model-driven beings is replayed from its recorded replies > a tampered reply is refused 573ms
+ ✓ test/ground-off.test.ts > a run without shared ground is the run it was before the ground existed > (g) same fingerprint and same conscious-mind prompt as the unmodified engine
+ ✓ test/decisions.test.ts > decision records > an unreadable reply and a refused call: the record says the built-in plan was used, and why
+ ✓ test/decisions.test.ts > decision records > a person’s accepted command is the person’s; a refused one makes no record
+ ✓ test/decisions.test.ts > decision records > a listener changes nothing: the fingerprint is the same with one and without 523ms
+ ✓ test/decisions.test.ts > decision records > every built-in plan over a 100-being, three-day run carries a label from the fixed list; the run is unchanged 2697ms
+ ✓ test/unknown-materials-off.test.ts > a run without unknown materials is the run it was before they existed > (g) same fingerprint and same conscious-mind prompt as the unmodified engine
+ Test Files  11 passed (11)
+      Tests  76 passed (76)
+   Start at  19:08:55
+   Duration  6.61s (transform 908ms, setup 0ms, collect 6.23s, tests 9.83s, environment 2ms, prepare 961ms)
+### exit code: 0
+----------------------------------------------------------------
+finished: 2026-12-20T01:09:02Z
